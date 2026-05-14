@@ -38,6 +38,7 @@
 #include "os.h"
 #include "env.h"
 #include "rma/rma.h"
+#include <stddef.h>
 
 #define STR2(v) #v
 #define STR(v) STR2(v)
@@ -2495,6 +2496,141 @@ ncclResult_t ncclCommSetAsyncError(ncclComm_t comm, ncclResult_t nextState) {
   return ncclSuccess;
 }
 
+NCCL_API(ncclResult_t, ncclCommPrepareSurvivorAllReduce, ncclComm_t comm, int survivorCount, const int* survivorRanks);
+NCCL_API(ncclResult_t, ncclCommActivateSurvivorAllReduce, ncclComm_t comm, int survivorCount, const int* survivorRanks);
+
+static ncclResult_t ncclCommValidateSurvivors(ncclComm_t comm, int survivorCount,
+    const int* survivorRanks, int* survivorIndexOut) {
+  ncclResult_t ret = ncclSuccess;
+  int* seen = NULL;
+  int oldNRanks;
+  int survivorIndex = -1;
+
+  NCCLCHECK(CommCheck(comm, __func__, "comm"));
+  NCCLCHECK(PtrCheck(survivorRanks, __func__, "survivorRanks"));
+
+  oldNRanks = comm->nRanks;
+  if (survivorCount <= 0 || survivorCount > oldNRanks) {
+    WARN("%s: invalid survivorCount %d for comm nranks %d", __func__, survivorCount, oldNRanks);
+    return ncclInvalidArgument;
+  }
+
+  NCCLCHECKGOTO(ncclCalloc(&seen, oldNRanks), ret, fail);
+  for (int i = 0; i < survivorCount; i++) {
+    int rank = survivorRanks[i];
+    if (rank < 0 || rank >= oldNRanks) {
+      WARN("%s: survivorRanks[%d]=%d is outside 0..%d", __func__, i, rank, oldNRanks-1);
+      ret = ncclInvalidArgument;
+      goto fail;
+    }
+    if (seen[rank]) {
+      WARN("%s: duplicate survivor rank %d", __func__, rank);
+      ret = ncclInvalidArgument;
+      goto fail;
+    }
+    seen[rank] = 1;
+    if (rank == comm->rank) survivorIndex = i;
+  }
+
+  *survivorIndexOut = survivorIndex;
+
+exit:
+  free(seen);
+  return ret;
+fail:
+  goto exit;
+}
+
+ncclResult_t ncclCommPrepareSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks) {
+  ncclResult_t ret = ncclSuccess;
+  int survivorIndex = -1;
+
+  NCCLCHECKGOTO(ncclCommValidateSurvivors(comm, survivorCount, survivorRanks, &survivorIndex),
+                ret, fail);
+
+  // Keep comm->nRanks at the parent size while setting up transport. P2P setup
+  // only exchanges bootstrap data with peers whose connect masks are set, so
+  // survivor ranks can run this after a planned failed rank has exited.
+  if (survivorIndex != -1 && survivorCount > 1) {
+    int prev = survivorRanks[(survivorIndex + survivorCount - 1) % survivorCount];
+    int next = survivorRanks[(survivorIndex + 1) % survivorCount];
+    for (int c = 0; c < comm->nChannels; c++) {
+      NCCLCHECKGOTO(ncclTransportP2pConnect(comm, c, 1, &prev, 1, &next, 0), ret, fail);
+    }
+  }
+  NCCLCHECKGOTO(ncclTransportP2pSetup(comm, &comm->graphs[NCCL_ALGO_RING], 0), ret, fail);
+  comm->initAlgoChannels[NCCL_ALGO_RING] = true;
+
+  if (survivorIndex != -1) {
+    INFO(NCCL_INIT, "%s comm %p parentRank %d survivorRank %d survivorCount %d prepared",
+         __func__, comm, comm->rank, survivorIndex, survivorCount);
+  } else {
+    INFO(NCCL_INIT, "%s comm %p parentRank %d excluded from survivor AllReduce view",
+         __func__, comm, comm->rank);
+  }
+
+exit:
+  return ret;
+fail:
+  goto exit;
+}
+
+ncclResult_t ncclCommActivateSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks) {
+  ncclResult_t ret = ncclSuccess;
+  int survivorIndex = -1;
+
+  NCCLCHECKGOTO(ncclCommValidateSurvivors(comm, survivorCount, survivorRanks, &survivorIndex),
+                ret, fail);
+
+  if (survivorIndex != -1) {
+    int prev = survivorCount == 1 ? comm->rank :
+      survivorRanks[(survivorIndex + survivorCount - 1) % survivorCount];
+    int next = survivorCount == 1 ? comm->rank :
+      survivorRanks[(survivorIndex + 1) % survivorCount];
+    cudaStream_t deviceStream;
+    struct ncclDevChannel* devChannels =
+      (struct ncclDevChannel*)((char*)comm->devComm + offsetof(struct ncclKernelCommAndChannels, channels));
+
+    comm->nRanks = survivorCount;
+    for (int c = 0; c < comm->nChannels; c++) {
+      comm->channels[c].ring.prev = prev;
+      comm->channels[c].ring.next = next;
+      comm->channels[c].ring.index = survivorIndex;
+    }
+
+    NCCLCHECKGOTO(ncclStrongStreamAcquire(ncclCudaGraphNone(comm->config.graphUsageMode),
+                                          &comm->sharedRes->deviceStream,
+                                          /*concurrent=*/false, &deviceStream), ret, fail);
+    CUDACHECKGOTO(cudaMemcpyAsync(&comm->devComm->nRanks, &survivorCount, sizeof(int),
+                                  cudaMemcpyHostToDevice, deviceStream), ret, release_stream);
+    for (int c = 0; c < comm->nChannels; c++) {
+      struct ncclRing ring = comm->channels[c].ring;
+      ring.userRanks = comm->channels[c].devRingUserRanks;
+      ring.rankToIndex = NULL;
+      CUDACHECKGOTO(cudaMemcpyAsync(&devChannels[c].ring, &ring, sizeof(ring),
+                                    cudaMemcpyHostToDevice, deviceStream), ret, release_stream);
+    }
+release_stream:
+    { ncclResult_t releaseRet =
+        ncclStrongStreamRelease(ncclCudaGraphNone(comm->config.graphUsageMode),
+                                &comm->sharedRes->deviceStream, /*concurrent=*/false);
+      if (ret == ncclSuccess) ret = releaseRet;
+      NCCLCHECKGOTO(ret, ret, fail);
+    }
+    NCCLCHECKGOTO(ncclStrongStreamSynchronize(&comm->sharedRes->deviceStream), ret, fail);
+    INFO(NCCL_INIT, "%s comm %p parentRank %d survivorRank %d survivorCount %d prev %d next %d",
+         __func__, comm, comm->rank, survivorIndex, survivorCount, prev, next);
+  } else {
+    INFO(NCCL_INIT, "%s comm %p parentRank %d excluded from survivor AllReduce view",
+         __func__, comm, comm->rank);
+  }
+
+exit:
+  return ret;
+fail:
+  goto exit;
+}
+
 NCCL_API(ncclResult_t, ncclCommInitRankConfig, ncclComm_t* comm, int nranks, ncclUniqueId commId, int myrank, ncclConfig_t *config);
 ncclResult_t ncclCommInitRankConfig(ncclComm_t *newcomm, int nranks, ncclUniqueId commId, int myrank, ncclConfig_t *config) {
   int cudaDev;
@@ -3314,4 +3450,3 @@ ncclResult_t ncclCommUserRank(const ncclComm_t comm, int* rank) {
   *rank = comm->rank;
   return ncclSuccess;
 }
-
