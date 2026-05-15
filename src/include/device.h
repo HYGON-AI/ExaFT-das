@@ -608,9 +608,11 @@ inline int ncclDevFuncId(int coll, int devRedOp, int type, int algo, int proto) 
     }
     row += nAlgos*NCCL_NUM_PROTOCOLS;
 
-    nAlgos = 1;
+    nAlgos = 2; // RING TREE
     if (coll == ncclFuncBroadcast) {
-      row += proto;
+      int algo1 = algo == NCCL_ALGO_RING ? 0 :
+                /*algo == NCCL_ALGO_TREE*/ 1;
+      row += algo1*NCCL_NUM_PROTOCOLS + proto;
       break;
     }
     row += nAlgos*NCCL_NUM_PROTOCOLS;

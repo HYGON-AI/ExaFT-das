@@ -60,6 +60,40 @@ namespace {
     }
     if (isNetOffload) barrier_sync(14, nthreads);
   }
+
+  template<typename T, typename RedOp, typename Proto>
+  __device__ __forceinline__ void runTree(int tid, int nthreads, struct ncclDevWorkColl* work) {
+    ncclTree *tree = &ncclShmem.channel.tree;
+    ssize_t gridOffset;
+    ssize_t channelCount;
+    ssize_t chunkCount;
+    ncclCollCbdPart(work, ncclShmem.channelId, Proto::Id, sizeof(T), (ssize_t*)nullptr, &gridOffset, &channelCount, &chunkCount);
+
+    T *inputBuf = (T*)work->sendbuff;
+    T *outputBuf = (T*)work->recvbuff;
+
+    // Broadcast down the survivor tree. The current survivor tree is rooted at
+    // survivor index 0, so the caller must pass root 0 for this experimental path.
+    Primitives<T, RedOp, FanAsymmetric<1, NCCL_MAX_TREE_ARITY>, /*Direct=*/1, Proto, 0>
+      prims(tid, nthreads, &tree->up, tree->down, inputBuf, outputBuf, work->redOpArg, 0, 0, 0, work);
+
+    for (ssize_t elemOffset = 0; elemOffset < channelCount; elemOffset += chunkCount) {
+      ssize_t offset = gridOffset + elemOffset;
+      int nelem = min(chunkCount, channelCount - elemOffset);
+
+      if (tree->up == -1) {
+        if (inputBuf == outputBuf) {
+          prims.directSend(offset, offset, nelem);
+        } else {
+          prims.directCopySend(offset, offset, nelem);
+        }
+      } else if (tree->down[0] == -1) {
+        prims.directRecv(offset, nelem);
+      } else {
+        prims.directRecvCopyDirectSend(offset, offset, nelem);
+      }
+    }
+  }
 }
 
 template<typename T, typename RedOp>
@@ -71,6 +105,13 @@ struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_RING, NCCL_PROTO_SIMPL
 };
 
 template<typename T, typename RedOp>
+struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_TREE, NCCL_PROTO_SIMPLE> {
+  __device__ __forceinline__ void run(int tid, int nthreads, struct ncclDevWorkColl* work) {
+    runTree<T, RedOp, ProtoSimple<1, 1>>(tid, nthreads, work);
+  }
+};
+
+template<typename T, typename RedOp>
 struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_RING, NCCL_PROTO_LL> {
   __device__ __forceinline__ void run(int tid, int nthreads, struct ncclDevWorkColl* work) {
     runRing<T, RedOp, ProtoLL>(tid, nthreads, work);
@@ -78,8 +119,22 @@ struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_RING, NCCL_PROTO_LL> {
 };
 
 template<typename T, typename RedOp>
+struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_TREE, NCCL_PROTO_LL> {
+  __device__ __forceinline__ void run(int tid, int nthreads, struct ncclDevWorkColl* work) {
+    runTree<T, RedOp, ProtoLL>(tid, nthreads, work);
+  }
+};
+
+template<typename T, typename RedOp>
 struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_RING, NCCL_PROTO_LL128> {
   __device__ __forceinline__ void run(int tid, int nthreads, struct ncclDevWorkColl* work) {
     runRing<T, RedOp, ProtoLL128>(tid, nthreads, work);
+  }
+};
+
+template<typename T, typename RedOp>
+struct RunWorkColl<ncclFuncBroadcast, T, RedOp, NCCL_ALGO_TREE, NCCL_PROTO_LL128> {
+  __device__ __forceinline__ void run(int tid, int nthreads, struct ncclDevWorkColl* work) {
+    runTree<T, RedOp, ProtoLL128>(tid, nthreads, work);
   }
 };
