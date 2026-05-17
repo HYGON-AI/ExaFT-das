@@ -186,20 +186,13 @@ ncclResult_t pncclCommInitRank(ncclComm_t* comm, int nranks, ncclUniqueId commId
 
 /* Experimental fault-injection helpers. After a planned rank failure, survivor
  * ranks call prepare to connect the survivor topology, then activate to update the
- * old communicator view, then run Ring collectives using survivorRanks as the
+ * old communicator view, then run collectives using survivorRanks as the
  * participating set. The old communicator must not be used for collectives
- * between prepare and activate.
- *
- * AllReduce-named helpers are kept as compatibility wrappers for earlier
- * experiments. */
+ * between prepare and activate. */
 ncclResult_t  ncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
 ncclResult_t pncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
 ncclResult_t  ncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
 ncclResult_t pncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
-ncclResult_t  ncclCommPrepareSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks);
-ncclResult_t pncclCommPrepareSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks);
-ncclResult_t  ncclCommActivateSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks);
-ncclResult_t pncclCommActivateSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks);
 
 /* Creates a clique of communicators (single process version).
  * This is a convenience function to create a single-process communicator clique.

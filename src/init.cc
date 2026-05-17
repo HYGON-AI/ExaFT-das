@@ -2496,8 +2496,6 @@ ncclResult_t ncclCommSetAsyncError(ncclComm_t comm, ncclResult_t nextState) {
   return ncclSuccess;
 }
 
-NCCL_API(ncclResult_t, ncclCommPrepareSurvivorAllReduce, ncclComm_t comm, int survivorCount, const int* survivorRanks);
-NCCL_API(ncclResult_t, ncclCommActivateSurvivorAllReduce, ncclComm_t comm, int survivorCount, const int* survivorRanks);
 NCCL_API(ncclResult_t, ncclCommPrepareSurvivorTopo, ncclComm_t comm, int survivorCount, const int* survivorRanks);
 NCCL_API(ncclResult_t, ncclCommActivateSurvivorTopo, ncclComm_t comm, int survivorCount, const int* survivorRanks);
 
@@ -2583,10 +2581,6 @@ exit:
   return ret;
 fail:
   goto exit;
-}
-
-ncclResult_t ncclCommPrepareSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks) {
-  return ncclCommPrepareSurvivorTopo(comm, survivorCount, survivorRanks);
 }
 
 static ncclResult_t ncclCommSetSurvivorTopoUserRanks(struct ncclComm* comm, int parentNRanks,
@@ -2677,10 +2671,6 @@ exit:
   return ret;
 fail:
   goto exit;
-}
-
-ncclResult_t ncclCommActivateSurvivorAllReduce(ncclComm_t comm, int survivorCount, const int* survivorRanks) {
-  return ncclCommActivateSurvivorTopo(comm, survivorCount, survivorRanks);
 }
 
 NCCL_API(ncclResult_t, ncclCommInitRankConfig, ncclComm_t* comm, int nranks, ncclUniqueId commId, int myrank, ncclConfig_t *config);

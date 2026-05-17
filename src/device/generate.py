@@ -86,7 +86,7 @@ algos_of_coll = {
   "AllGatherV":    ["RING"],
   "AllReduce":     ["TREE","RING","COLLNET_DIRECT","COLLNET_CHAIN","NVLS","NVLS_TREE"],
   "Broadcast":     ["RING","TREE"],
-  "Reduce":        ["RING"],
+  "Reduce":        ["RING","TREE"],
   "ReduceScatter": ["RING","COLLNET_DIRECT","NVLS","PAT"],
   "SendRecv":      [None]
 }
@@ -113,6 +113,7 @@ def required_cuda(coll, redop, ty, algo, proto):
   if coll in ("SendRecv", "Generic", "Nop"): return (cudart, arch)
 
   if proto!="SIMPLE" and algo not in ("RING","TREE"): return None
+  if coll=="Reduce" and algo=="TREE" and proto!="SIMPLE": return None
 
   if coll in ("AllReduce","Reduce","ReduceScatter"):
     if redop=="SumPostDiv" and ty[0] not in ("i","u"): return None
@@ -154,6 +155,7 @@ def best_kernel(coll, redop, ty, algo, proto):
     if coll=="Nop": return ("Generic", None, None, None, None)
     if coll=="SendRecv": return ("SendRecv", None, None, None, None)
     if coll in ("AllGather","Broadcast","AllGatherV"): return (coll, None, None, "RING", "LL")
+    if coll=="Reduce" and algo=="TREE": return (coll, "Sum", ty, "TREE", "SIMPLE")
     return (coll, "Sum", ty, ("TREE" if algo=="TREE" else "RING"), "LL")
   # Need to ensure kernel is specialize for a primary function
   kfn = equivalent_primary(*best(coll, redop, ty, algo, proto))
