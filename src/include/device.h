@@ -608,11 +608,9 @@ inline int ncclDevFuncId(int coll, int devRedOp, int type, int algo, int proto) 
     }
     row += nAlgos*NCCL_NUM_PROTOCOLS;
 
-    nAlgos = 2; // RING TREE
+    nAlgos = 1;
     if (coll == ncclFuncBroadcast) {
-      int algo1 = algo == NCCL_ALGO_RING ? 0 :
-                /*algo == NCCL_ALGO_TREE*/ 1;
-      row += algo1*NCCL_NUM_PROTOCOLS + proto;
+      row += proto;
       break;
     }
     row += nAlgos*NCCL_NUM_PROTOCOLS;
@@ -631,11 +629,9 @@ inline int ncclDevFuncId(int coll, int devRedOp, int type, int algo, int proto) 
     }
     row += ncclNumDevRedOps*NumTypes*nAlgos*NCCL_NUM_PROTOCOLS;
 
-    nAlgos = 2; // RING TREE
+    nAlgos = 1;
     if (coll == ncclFuncReduce) {
-      int algo1 = algo == NCCL_ALGO_RING ? 0 :
-                /*algo == NCCL_ALGO_TREE*/ 1;
-      row += ((devRedOp*NumTypes + type)*nAlgos + algo1)*NCCL_NUM_PROTOCOLS + proto;
+      row += (devRedOp*NumTypes + type)*NCCL_NUM_PROTOCOLS + proto;
       break;
     }
     row += ncclNumDevRedOps*NumTypes*nAlgos*NCCL_NUM_PROTOCOLS;

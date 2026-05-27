@@ -4,10 +4,6 @@
 
 This repository is a C/CUDA implementation of NCCL-style GPU communication primitives. Core library code lives in `src/`, with transport code under `src/transport/`, device runtime code under `src/device/` and `src/nccl_device/`, plugins under `src/plugin/`, and supporting modules such as `src/graph/`, `src/misc/`, `src/rma/`, and `src/scheduler/`. Public CMake packaging files are in `cmake/`; shared make fragments are in `makefiles/`. Contributor extensions and experiments are in `contrib/` and `exp/`. Runnable examples and example tests live under `docs/examples/`.
 
-## Core Agent Rules
-
-Before making changes, read `../agent.md`. It contains shared rules that apply across all projects and should be treated as the baseline for this repository: state assumptions, ask when requirements are ambiguous, prefer the simplest working change, edit only files required by the task, and define verifiable success criteria before implementation.
-
 ## Build, Test, and Development Commands
 
 - `make -j src.build`: builds the library into `build/`.
@@ -19,16 +15,69 @@ Before making changes, read `../agent.md`. It contains shared rules that apply a
 
 Broader performance and correctness tests are maintained separately in `NVIDIA/nccl-tests`.
 
-## Coding Style & Naming Conventions
+## Core Agent Rules
 
-Use 2-space indentation, no tabs, Linux line endings, and keep lines near 100 characters. Match surrounding C/CUDA style and use K&R-style braces. Name functions and variables with NCCL-style camel case such as `ncclFooBar`, structs/types as `ncclFooBar`, and macros/constants as `UPPER_CASE_WITH_UNDERSCORES`. Guard NCCL, CUDA, system, and pthread calls with existing `NCCLCHECK`, `CUDACHECK`, `SYSCHECK`, and related macros. Allocate through NCCL helpers such as `ncclCalloc()` in core code.
+Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
-Formatting for `src/` is provided by `make -C src format`, which downloads and runs `astyle` with repository options.
+**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
 
-## Testing Guidelines
+## 1. Think Before Coding
 
-There is no single in-tree unit test suite. Validate changes by building `src.build`, running relevant `docs/examples` tests, and using `nccl-tests` for communication behavior and performance. For `contrib/nccl_ep`, build targeted binaries with `make -C contrib/nccl_ep`; use `MPI=1` when MPI-dependent `ep_test` or `ep_bench` coverage is needed. Document GPU count, CUDA version, fabric, and MPI assumptions in test notes.
+**Don't assume. Don't hide confusion. Surface tradeoffs.**
 
-## Commit & Pull Request Guidelines
+Before implementing:
+- State your assumptions explicitly. If uncertain, ask.
+- If multiple interpretations exist, present them - don't pick silently.
+- If a simpler approach exists, say so. Push back when warranted.
+- If something is unclear, stop. Name what's confusing. Ask.
 
-Recent history uses short imperative subjects, often scoped with prefixes such as `[NCCL EP]`. Keep the first line concise, then explain problem, solution, and limitations when needed. Sign commits with `git commit -s` to satisfy DCO requirements. Pull requests should stay focused, link issues for substantial changes, describe validation performed, include performance data for optimizations, and call out public API or architecture-specific impacts.
+## 2. Simplicity First
+
+**Minimum code that solves the problem. Nothing speculative.**
+
+- No features beyond what was asked.
+- No abstractions for single-use code.
+- No "flexibility" or "configurability" that wasn't requested.
+- No error handling for impossible scenarios.
+- If you write 200 lines and it could be 50, rewrite it.
+
+Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
+
+## 3. Surgical Changes
+
+**Touch only what you must. Clean up only your own mess.**
+
+When editing existing code:
+- Don't "improve" adjacent code, comments, or formatting.
+- Don't refactor things that aren't broken.
+- Match existing style, even if you'd do it differently.
+- If you notice unrelated dead code, mention it - don't delete it.
+
+When your changes create orphans:
+- Remove imports/variables/functions that YOUR changes made unused.
+- Don't remove pre-existing dead code unless asked.
+
+The test: Every changed line should trace directly to the user's request.
+
+## 4. Goal-Driven Execution
+
+**Define success criteria. Loop until verified.**
+
+Transform tasks into verifiable goals:
+- "Add validation" -> "Write tests for invalid inputs, then make them pass"
+- "Fix the bug" -> "Write a test that reproduces it, then make it pass"
+- "Refactor X" -> "Ensure tests pass before and after"
+
+For multi-step tasks, state a brief plan:
+```
+1. [Step] -> verify: [check]
+2. [Step] -> verify: [check]
+3. [Step] -> verify: [check]
+```
+
+Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+
+---
+
+**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+

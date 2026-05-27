@@ -2554,20 +2554,12 @@ ncclResult_t ncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, con
   if (survivorIndex != -1 && survivorCount > 1) {
     int prev = survivorRanks[(survivorIndex + survivorCount - 1) % survivorCount];
     int next = survivorRanks[(survivorIndex + 1) % survivorCount];
-    int treeUp = survivorIndex == 0 ? -1 : survivorRanks[survivorIndex - 1];
-    int treeDown[NCCL_MAX_TREE_ARITY];
-    for (int i = 0; i < NCCL_MAX_TREE_ARITY; i++) treeDown[i] = -1;
-    if (survivorIndex + 1 < survivorCount) treeDown[0] = survivorRanks[survivorIndex + 1];
     for (int c = 0; c < comm->nChannels; c++) {
       NCCLCHECKGOTO(ncclTransportP2pConnect(comm, c, 1, &prev, 1, &next, 0), ret, fail);
-      NCCLCHECKGOTO(ncclTransportP2pConnect(comm, c, NCCL_MAX_TREE_ARITY, treeDown, 1, &treeUp, 0), ret, fail);
-      NCCLCHECKGOTO(ncclTransportP2pConnect(comm, c, 1, &treeUp, NCCL_MAX_TREE_ARITY, treeDown, 0), ret, fail);
     }
   }
   NCCLCHECKGOTO(ncclTransportP2pSetup(comm, &comm->graphs[NCCL_ALGO_RING], 0), ret, fail);
-  NCCLCHECKGOTO(ncclTransportP2pSetup(comm, &comm->graphs[NCCL_ALGO_TREE], 0), ret, fail);
   comm->initAlgoChannels[NCCL_ALGO_RING] = true;
-  comm->initAlgoChannels[NCCL_ALGO_TREE] = true;
 
   if (survivorIndex != -1) {
     INFO(NCCL_INIT, "%s comm %p parentRank %d survivorRank %d survivorCount %d prepared",
@@ -2611,23 +2603,15 @@ ncclResult_t ncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, co
     int next = survivorCount == 1 ? comm->rank :
       survivorRanks[(survivorIndex + 1) % survivorCount];
     int parentNRanks = comm->nRanks;
-    int treeUp = survivorIndex == 0 ? -1 : survivorRanks[survivorIndex - 1];
-    int treeDown[NCCL_MAX_TREE_ARITY];
     cudaStream_t deviceStream;
     struct ncclDevChannel* devChannels =
       (struct ncclDevChannel*)((char*)comm->devComm + offsetof(struct ncclKernelCommAndChannels, channels));
-
-    for (int i = 0; i < NCCL_MAX_TREE_ARITY; i++) treeDown[i] = -1;
-    if (survivorIndex + 1 < survivorCount) treeDown[0] = survivorRanks[survivorIndex + 1];
 
     comm->nRanks = survivorCount;
     for (int c = 0; c < comm->nChannels; c++) {
       comm->channels[c].ring.prev = prev;
       comm->channels[c].ring.next = next;
       comm->channels[c].ring.index = survivorIndex;
-      comm->channels[c].tree.up = treeUp;
-      for (int i = 0; i < NCCL_MAX_TREE_ARITY; i++) comm->channels[c].tree.down[i] = treeDown[i];
-      comm->channels[c].tree.depth = survivorCount;
     }
     NCCLCHECKGOTO(ncclCommSetSurvivorTopoUserRanks(comm, parentNRanks, survivorCount, survivorIndex),
                   ret, fail);
@@ -2647,9 +2631,6 @@ ncclResult_t ncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, co
       ring.userRanks = comm->channels[c].devRingUserRanks;
       ring.rankToIndex = NULL;
       CUDACHECKGOTO(cudaMemcpyAsync(&devChannels[c].ring, &ring, sizeof(ring),
-                                    cudaMemcpyHostToDevice, deviceStream), ret, release_stream);
-      CUDACHECKGOTO(cudaMemcpyAsync(&devChannels[c].tree, &comm->channels[c].tree,
-                                    sizeof(comm->channels[c].tree),
                                     cudaMemcpyHostToDevice, deviceStream), ret, release_stream);
     }
 release_stream:

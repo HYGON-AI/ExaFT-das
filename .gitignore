@@ -24,4 +24,5 @@ examples/**/allreduce_sm
 examples/**/allreduce_device_api
 
 # experiment 
-exp/
+exp/survivor_collective_ring/runs
+exp/survivor_collective_ring/bin
