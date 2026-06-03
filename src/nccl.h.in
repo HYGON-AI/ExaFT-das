@@ -184,6 +184,16 @@ ncclResult_t pncclCommInitRankConfig(ncclComm_t* comm, int nranks, ncclUniqueId 
 ncclResult_t  ncclCommInitRank(ncclComm_t* comm, int nranks, ncclUniqueId commId, int rank);
 ncclResult_t pncclCommInitRank(ncclComm_t* comm, int nranks, ncclUniqueId commId, int rank);
 
+/* Experimental fault-injection helpers. After a planned rank failure, survivor
+ * ranks call prepare to connect the survivor topology, then activate to update the
+ * old communicator view, then run collectives using survivorRanks as the
+ * participating set. The old communicator must not be used for collectives
+ * between prepare and activate. */
+ncclResult_t  ncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
+ncclResult_t pncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
+ncclResult_t  ncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
+ncclResult_t pncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
+
 /* Creates a clique of communicators (single process version).
  * This is a convenience function to create a single-process communicator clique.
  * Returns an array of ndev newly initialized communicators in comm.

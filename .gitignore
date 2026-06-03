@@ -22,3 +22,7 @@ examples/**/allreduce
 examples/**/allreduce_ub
 examples/**/allreduce_sm
 examples/**/allreduce_device_api
+
+# experiment 
+exp/survivor_collective_ring/runs
+exp/survivor_collective_ring/bin
