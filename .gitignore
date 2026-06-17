@@ -26,3 +26,6 @@ examples/**/allreduce_device_api
 # experiment 
 exp/survivor_collective_ring/runs
 exp/survivor_collective_ring/bin
+
+ftccl_lib/build*
+ftccl_midware/build*
