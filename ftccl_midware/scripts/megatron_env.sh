@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 
-export LD_LIBRARY_PATH="/home/ubuntu/sdr/ftccl/build/lib:/home/ubuntu/sdr/ftccl/build/lib64:${LD_LIBRARY_PATH:-}"
-export LD_PRELOAD="/home/ubuntu/sdr/demo/ftccl-midware/build/libftccl_midware.so${LD_PRELOAD:+:${LD_PRELOAD}}"
-export PYTHONPATH="/home/ubuntu/sdr/demo/ftccl-midware/python:${PYTHONPATH:-}"
+FTCCL_MIDWARE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FTCCL_REPO_ROOT="$(cd "${FTCCL_MIDWARE_DIR}/.." && pwd)"
+FTCCL_HOME="${FTCCL_HOME:-${FTCCL_REPO_ROOT}/ftccl_lib/build}"
+
+export LD_LIBRARY_PATH="${FTCCL_HOME}/lib:${FTCCL_HOME}/lib64:${LD_LIBRARY_PATH:-}"
+export LD_PRELOAD="${FTCCL_MIDWARE_DIR}/build/libftccl_midware.so${LD_PRELOAD:+:${LD_PRELOAD}}"
+export PYTHONPATH="${FTCCL_MIDWARE_DIR}/python:${PYTHONPATH:-}"
 
 export NCCL_ALGO="${NCCL_ALGO:-RING}"
 export NCCL_PROTO="${NCCL_PROTO:-SIMPLE}"

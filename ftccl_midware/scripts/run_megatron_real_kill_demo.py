@@ -48,7 +48,7 @@ def main() -> int:
     args = parse_args()
     repo = Path("/home/ubuntu/sdr/Megatron-LM")
     train_script = repo / "examples/llama/train_llama3.2_1b.sh"
-    ctl_script = Path("/home/ubuntu/sdr/demo/ftccl-midware/scripts/ftccl_bypassctl.py")
+    ctl_script = Path(__file__).resolve().parent / "ftccl_bypassctl.py"
     sync_dir = Path(args.sync_dir)
     log_dir = Path(args.log_dir)
 
@@ -81,6 +81,10 @@ def main() -> int:
             "FTCCL_BYPASS_VICTIM_MODE": "noop",
             "FTCCL_BYPASS_PROPAGATE_ERROR_BEFORE_BYPASS": "0" if args.no_error_propagation else "1",
             "FTCCL_BYPASS_ABORT_ON_PROPAGATED_ERROR": "0",
+            # The real-kill demo has an explicit supervisor fault decision.
+            # Keep detector demos separate so host preflight does not race the planned SIGKILL.
+            "FTCCL_DETECT_ENABLE": "0",
+            "FTCCL_DETECT_CCLD_ENABLE": "0",
             "FTCCL_PATCH_ENABLE": "1",
             "FTCCL_PATCH_PAUSE_AFTER_ITER": str(args.pause_iter),
             "FTCCL_PATCH_GLOBAL_BATCH_SIZE_AFTER_BYPASS": "126",

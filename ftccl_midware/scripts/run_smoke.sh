@@ -5,7 +5,10 @@ np=8
 bypass=0
 detect=0
 dead_rank=7
-build_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/build"
+midware_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo_root="$(cd "${midware_dir}/.." && pwd)"
+ftccl_home="${FTCCL_HOME:-${repo_root}/ftccl_lib/build}"
+build_dir="${midware_dir}/build"
 sync_dir="/tmp/ftccl_bypass"
 
 while [[ $# -gt 0 ]]; do
@@ -32,7 +35,7 @@ if [[ "$bypass" == "1" ]]; then
     --reason smoke-test
 fi
 
-export LD_LIBRARY_PATH="/home/ubuntu/sdr/ftccl/build/lib:/home/ubuntu/sdr/ftccl/build/lib64:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="${ftccl_home}/lib:${ftccl_home}/lib64:${LD_LIBRARY_PATH:-}"
 export LD_PRELOAD="${build_dir}/libftccl_midware.so"
 export NCCL_ALGO=RING
 export NCCL_PROTO=SIMPLE

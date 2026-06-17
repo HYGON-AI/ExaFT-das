@@ -5,7 +5,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set(FTCCl_NCCL_HOME "/home/ubuntu/sdr/ftccl/build" CACHE PATH "FTCCL/NCCL install prefix")
+get_filename_component(FTCCL_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(FTCCl_NCCL_HOME "${FTCCL_REPO_ROOT}/ftccl_lib/build" CACHE PATH "FTCCL/NCCL install prefix")
 set(CUDA_HOME "/usr/local/cuda" CACHE PATH "CUDA install prefix")
 
 add_library(ftccl_midware SHARED
