@@ -29,3 +29,5 @@ exp/survivor_collective_ring/bin
 
 ftccl_lib/build*
 ftccl_midware/build*
+
+custom-rccl-dtk-26.04/build*
