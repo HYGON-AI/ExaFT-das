@@ -39,6 +39,9 @@
 #include "env.h"
 #include "rma/rma.h"
 #include <stddef.h>
+#include <string>
+#include <unistd.h>
+#include <vector>
 
 #define STR2(v) #v
 #define STR(v) STR2(v)
@@ -66,6 +69,166 @@ NCCL_PARAM(MaxP2pPeers, "P2P_MAX_PEERS", NCCL_CONFIG_UNDEF_INT);
 NCCL_PARAM(SetCpuStackSize, "SET_CPU_STACK_SIZE", 1);
 NCCL_PARAM(MultiRankGpuEnable, "MULTI_RANK_GPU_ENABLE", 0);
 NCCL_PARAM(CcldEnable, "CCLD_ENABLE", 0);
+NCCL_PARAM(ReplicaPlanAutoActivate, "REPLICA_PLAN_AUTO_ACTIVATE", 1);
+NCCL_PARAM(ReplicaRecoveryDiagnostics, "REPLICA_RECOVERY_DIAGNOSTICS", 0);
+
+struct fcclCommRegistryEntry {
+  ncclComm_t comm;
+  int parentNRanks;
+  int parentRank;
+  int signaledGeneration;
+  int activatedGeneration;
+};
+
+static std::mutex fcclCommRegistryMutex;
+static std::vector<fcclCommRegistryEntry> fcclCommRegistry;
+
+struct fcclReplicaAllReducePlan {
+  int generation;
+  int parentNRanks;
+  std::vector<int> parentRanks;
+  std::vector<int> survivorRanks;
+  std::string activationFile;
+};
+
+static std::mutex fcclReplicaPlanMutex;
+static std::vector<fcclReplicaAllReducePlan> fcclReplicaPlans;
+
+static void fcclCommRegistryAdd(ncclComm_t comm) {
+  if (comm == NULL) return;
+  std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+  for (auto& entry : fcclCommRegistry) {
+    if (entry.comm == comm) return;
+  }
+  fcclCommRegistry.push_back({comm, comm->nRanks, comm->rank, 0, 0});
+  INFO(NCCL_INIT, "FCCL comm registry add comm %p parentRank %d parentNRanks %d",
+       comm, comm->rank, comm->nRanks);
+}
+
+static void fcclCommRegistryRemove(ncclComm_t comm) {
+  if (comm == NULL) return;
+  std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+  for (auto it = fcclCommRegistry.begin(); it != fcclCommRegistry.end(); ++it) {
+    if (it->comm == comm) {
+      INFO(NCCL_INIT, "FCCL comm registry remove comm %p parentRank %d parentNRanks %d",
+           comm, it->parentRank, it->parentNRanks);
+      fcclCommRegistry.erase(it);
+      return;
+    }
+  }
+}
+
+static bool fcclRankInSet(int rank, int count, const int* ranks) {
+  if (ranks == NULL) return false;
+  for (int i = 0; i < count; i++) {
+    if (ranks[i] == rank) return true;
+  }
+  return false;
+}
+
+static bool fcclRankInVector(int rank, const std::vector<int>& ranks) {
+  for (int candidate : ranks) {
+    if (candidate == rank) return true;
+  }
+  return false;
+}
+
+static bool fcclRanksEqual(const std::vector<int>& lhs, const std::vector<int>& rhs) {
+  if (lhs.size() != rhs.size()) return false;
+  for (size_t i = 0; i < lhs.size(); i++) {
+    if (lhs[i] != rhs[i]) return false;
+  }
+  return true;
+}
+
+static bool fcclCommMatchesParentRanks(ncclComm_t comm, const std::vector<int>& parentRanks) {
+  if (parentRanks.empty()) return true;
+  if (comm == NULL || comm->topParentRanks == NULL) return false;
+  if ((int)parentRanks.size() != comm->nRanks) return false;
+  for (int i = 0; i < comm->nRanks; i++) {
+    if (comm->topParentRanks[i] != parentRanks[i]) return false;
+  }
+  return true;
+}
+
+static int fcclFirstParentRankMismatch(
+    ncclComm_t comm, const std::vector<int>& parentRanks, int* expected, int* actual) {
+  *expected = -1;
+  *actual = -1;
+  if (comm == NULL || comm->topParentRanks == NULL) return 0;
+  if ((int)parentRanks.size() != comm->nRanks) return 0;
+  for (int i = 0; i < comm->nRanks; i++) {
+    if (comm->topParentRanks[i] != parentRanks[i]) {
+      *expected = parentRanks[i];
+      *actual = comm->topParentRanks[i];
+      return i;
+    }
+  }
+  return -1;
+}
+
+static int fcclPlanPollMs() {
+  const char* env = ncclGetEnv("FCCL_REPLICA_PLAN_POLL_MS");
+  if (env == NULL || env[0] == '\0') return 0;
+  int value = atoi(env);
+  return value > 0 ? value : 0;
+}
+
+static bool fcclActivationFileReady(const std::string& path) {
+  return !path.empty() && access(path.c_str(), F_OK) == 0;
+}
+
+static int fcclFindRankIndex(int rank, const std::vector<int>& ranks) {
+  for (size_t i = 0; i < ranks.size(); i++) {
+    if (ranks[i] == rank) return (int)i;
+  }
+  return -1;
+}
+
+static bool fcclParentRanksAreIdentity(const std::vector<int>& parentRanks, int nranks) {
+  if (parentRanks.empty()) return true;
+  if ((int)parentRanks.size() != nranks) return false;
+  for (int i = 0; i < nranks; i++) {
+    if (parentRanks[i] != i) return false;
+  }
+  return true;
+}
+
+static bool fcclFindReadyReplicaInitPlan(
+    int nranks, int myrank, fcclReplicaAllReducePlan* target, int* survivorRank) {
+  if (target == NULL || survivorRank == NULL) return false;
+  std::lock_guard<std::mutex> lock(fcclReplicaPlanMutex);
+  for (const auto& plan : fcclReplicaPlans) {
+    if (plan.parentNRanks != nranks) continue;
+    if (!fcclParentRanksAreIdentity(plan.parentRanks, nranks)) continue;
+    int rank = fcclFindRankIndex(myrank, plan.survivorRanks);
+    if (rank < 0) continue;
+    if (!fcclActivationFileReady(plan.activationFile)) continue;
+    *target = plan;
+    *survivorRank = rank;
+    return true;
+  }
+  return false;
+}
+
+static ncclResult_t fcclActivateReplicaAllReduceComm(
+    ncclComm_t comm, int generation, int parentNRanks, const std::vector<int>& survivorRanks) {
+  ncclResult_t ret = ncclSuccess;
+  if (comm == NULL || survivorRanks.empty()) return ncclInvalidArgument;
+  INFO(NCCL_INIT,
+       "FCCL replica all-reduce plan activate generation %d comm %p parentRank %d parentNRanks %d survivorCount %zu",
+       generation, comm, comm->rank, parentNRanks, survivorRanks.size());
+  NCCLCHECKGOTO(
+      ncclCommPrepareSurvivorTopo(comm, (int)survivorRanks.size(), survivorRanks.data()),
+      ret, fail);
+  NCCLCHECKGOTO(
+      ncclCommActivateSurvivorTopo(comm, (int)survivorRanks.size(), survivorRanks.data()),
+      ret, fail);
+exit:
+  return ret;
+fail:
+  goto exit;
+}
 
 extern int64_t ncclParamSingleProcMemRegEnable();
 
@@ -588,6 +751,9 @@ static ncclResult_t devCommSetup(ncclComm_t comm) {
   tmpCommAndChans.comm.node = comm->node;
   tmpCommAndChans.comm.nNodes = comm->nNodes;
   tmpCommAndChans.comm.abortFlag = comm->abortFlagDev;
+  NCCLCHECKGOTO(ncclCudaHostCalloc(&comm->replicaRecoveryFlag, 1), ret, fail);
+  ncclCommPushCudaHostFree(comm, comm->replicaRecoveryFlag);
+  tmpCommAndChans.comm.replicaRecoveryFlag = comm->replicaRecoveryFlag;
   tmpCommAndChans.comm.isAllNvlink = comm->isAllNvlink;
   for (int p=0; p < NCCL_NUM_PROTOCOLS; p++) {
     tmpCommAndChans.comm.buffSizes[p] = comm->buffSizes[p];
@@ -2664,6 +2830,313 @@ fail:
   goto exit;
 }
 
+NCCL_API(ncclResult_t, fcclBypassReplicaAllReduce, int generation, int parentNRanks, int survivorCount, const int* survivorRanks);
+ncclResult_t fcclBypassReplicaAllReduce(int generation, int parentNRanks, int survivorCount, const int* survivorRanks) {
+  ncclResult_t ret = ncclSuccess;
+  std::vector<fcclCommRegistryEntry> targets;
+
+  if (generation <= 0 || parentNRanks <= 0 || survivorCount <= 0 || survivorRanks == NULL) {
+    WARN("%s: invalid generation=%d parentNRanks=%d survivorCount=%d survivorRanks=%p",
+         __func__, generation, parentNRanks, survivorCount, survivorRanks);
+    return ncclInvalidArgument;
+  }
+
+  {
+    std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+    for (auto& entry : fcclCommRegistry) {
+      if (entry.comm == NULL) continue;
+      if (entry.parentNRanks != parentNRanks) continue;
+      if (!fcclRankInSet(entry.parentRank, survivorCount, survivorRanks)) continue;
+      if (entry.activatedGeneration >= generation) continue;
+      entry.activatedGeneration = generation;
+      targets.push_back(entry);
+    }
+  }
+
+  if (targets.empty()) {
+    INFO(NCCL_INIT,
+         "FCCL replica all-reduce bypass found no matching comm generation %d parentNRanks %d survivorCount %d",
+         generation, parentNRanks, survivorCount);
+  }
+
+  for (auto& entry : targets) {
+    INFO(NCCL_INIT,
+         "FCCL replica all-reduce bypass activate generation %d comm %p parentRank %d parentNRanks %d survivorCount %d",
+         generation, entry.comm, entry.parentRank, entry.parentNRanks, survivorCount);
+    NCCLCHECKGOTO(ncclCommPrepareSurvivorTopo(entry.comm, survivorCount, survivorRanks), ret, fail);
+    NCCLCHECKGOTO(ncclCommActivateSurvivorTopo(entry.comm, survivorCount, survivorRanks), ret, fail);
+  }
+
+exit:
+  return ret;
+fail:
+  goto exit;
+}
+
+static ncclResult_t fcclRegisterReplicaAllReducePlanInternal(
+    int generation, int parentNRanks, const int* parentRanks,
+    int survivorCount, const int* survivorRanks, const char* activationFile) {
+  if (generation <= 0 || parentNRanks <= 0 || survivorCount <= 0 ||
+      survivorRanks == NULL || activationFile == NULL || activationFile[0] == '\0') {
+    WARN("%s: invalid generation=%d parentNRanks=%d survivorCount=%d survivorRanks=%p activationFile=%p",
+         __func__, generation, parentNRanks, survivorCount, survivorRanks, activationFile);
+    return ncclInvalidArgument;
+  }
+
+  fcclReplicaAllReducePlan plan;
+  plan.generation = generation;
+  plan.parentNRanks = parentNRanks;
+  plan.activationFile = activationFile;
+  if (parentRanks != NULL) {
+    plan.parentRanks.assign(parentRanks, parentRanks + parentNRanks);
+  }
+  plan.survivorRanks.assign(survivorRanks, survivorRanks + survivorCount);
+
+  std::lock_guard<std::mutex> lock(fcclReplicaPlanMutex);
+  for (auto& existing : fcclReplicaPlans) {
+    if (existing.generation == generation &&
+        existing.parentNRanks == parentNRanks &&
+        fcclRanksEqual(existing.parentRanks, plan.parentRanks)) {
+      existing = plan;
+      INFO(NCCL_INIT,
+           "FCCL replica all-reduce plan update generation %d parentNRanks %d parentRanksCount %zu survivorCount %d activationFile %s",
+           generation, parentNRanks, plan.parentRanks.size(), survivorCount, activationFile);
+      return ncclSuccess;
+    }
+  }
+  fcclReplicaPlans.push_back(plan);
+  INFO(NCCL_INIT,
+       "FCCL replica all-reduce plan register generation %d parentNRanks %d parentRanksCount %zu survivorCount %d activationFile %s",
+       generation, parentNRanks, plan.parentRanks.size(), survivorCount, activationFile);
+  return ncclSuccess;
+}
+
+NCCL_API(ncclResult_t, fcclRegisterReplicaAllReducePlan, int generation, int parentNRanks, int survivorCount, const int* survivorRanks, const char* activationFile);
+ncclResult_t fcclRegisterReplicaAllReducePlan(
+    int generation, int parentNRanks, int survivorCount,
+    const int* survivorRanks, const char* activationFile) {
+  return fcclRegisterReplicaAllReducePlanInternal(
+      generation, parentNRanks, NULL, survivorCount, survivorRanks, activationFile);
+}
+
+NCCL_API(ncclResult_t, fcclRegisterReplicaAllReducePlanForRanks, int generation, int parentNRanks, const int* parentRanks, int survivorCount, const int* survivorRanks, const char* activationFile);
+ncclResult_t fcclRegisterReplicaAllReducePlanForRanks(
+    int generation, int parentNRanks, const int* parentRanks,
+    int survivorCount, const int* survivorRanks, const char* activationFile) {
+  if (parentRanks == NULL) return ncclInvalidArgument;
+  return fcclRegisterReplicaAllReducePlanInternal(
+      generation, parentNRanks, parentRanks, survivorCount, survivorRanks, activationFile);
+}
+
+NCCL_API(ncclResult_t, fcclTryActivateReplicaAllReducePlan, ncclComm_t comm);
+NCCL_API(ncclResult_t, fcclSignalReplicaAllReduceRecovery, int generation);
+ncclResult_t fcclSignalReplicaAllReduceRecovery(int generation) {
+  if (generation <= 0) return ncclInvalidArgument;
+
+  std::vector<fcclReplicaAllReducePlan> readyPlans;
+  {
+    std::lock_guard<std::mutex> lock(fcclReplicaPlanMutex);
+    for (const auto& plan : fcclReplicaPlans) {
+      if (plan.generation == generation &&
+          fcclActivationFileReady(plan.activationFile)) {
+        readyPlans.push_back(plan);
+      }
+    }
+  }
+
+  int globalParentNRanks = 0;
+  for (const auto& plan : readyPlans) {
+    if (plan.parentNRanks > globalParentNRanks) globalParentNRanks = plan.parentNRanks;
+  }
+
+  int signaled = 0;
+  int globalMatches = 0;
+  int localOuterMatches = 0;
+  int globalMismatchIndex = -1;
+  int globalMismatchExpected = -1;
+  int globalMismatchActual = -1;
+  int globalMismatchParentRank = -1;
+  int localOuterMismatchIndex = -1;
+  int localOuterMismatchExpected = -1;
+  int localOuterMismatchActual = -1;
+  int localOuterMismatchParentRank = -1;
+  int localOuterMismatchParentNRanks = -1;
+  static int diagnosticsGeneration = 0;
+  std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+  bool diagnostics = ncclParamReplicaRecoveryDiagnostics() != 0 &&
+                     diagnosticsGeneration != generation;
+  if (diagnostics) diagnosticsGeneration = generation;
+  for (auto& entry : fcclCommRegistry) {
+    if (entry.comm == NULL || entry.comm->replicaRecoveryFlag == NULL) continue;
+    if (entry.signaledGeneration >= generation) continue;
+    for (const auto& plan : readyPlans) {
+      if (plan.parentNRanks != entry.parentNRanks) continue;
+      if (!fcclRankInVector(entry.parentRank, plan.survivorRanks)) continue;
+      bool isGlobal = plan.parentNRanks == globalParentNRanks;
+      if (!fcclCommMatchesParentRanks(entry.comm, plan.parentRanks)) {
+        if (diagnostics) {
+          int expected = -1;
+          int actual = -1;
+          int mismatch = fcclFirstParentRankMismatch(
+              entry.comm, plan.parentRanks, &expected, &actual);
+          int* mismatchIndex = isGlobal ? &globalMismatchIndex : &localOuterMismatchIndex;
+          if (*mismatchIndex == -1) {
+            *mismatchIndex = mismatch;
+            *(isGlobal ? &globalMismatchExpected : &localOuterMismatchExpected) = expected;
+            *(isGlobal ? &globalMismatchActual : &localOuterMismatchActual) = actual;
+            *(isGlobal ? &globalMismatchParentRank : &localOuterMismatchParentRank) =
+                entry.parentRank;
+            if (!isGlobal) localOuterMismatchParentNRanks = entry.parentNRanks;
+          }
+        }
+        continue;
+      }
+      COMPILER_ATOMIC_STORE(
+          entry.comm->replicaRecoveryFlag,
+          static_cast<uint32_t>(generation),
+          std::memory_order_release);
+      entry.signaledGeneration = generation;
+      signaled++;
+      if (isGlobal) {
+        globalMatches++;
+      } else {
+        localOuterMatches++;
+      }
+      if (diagnostics) {
+        WARN("FCCL replica recovery diagnostics generation=%d scope=%s matched comm=%p parentRank=%d parentNRanks=%d",
+             generation, isGlobal ? "global" : "local_outer", entry.comm,
+             entry.parentRank, entry.parentNRanks);
+      }
+      INFO(NCCL_INIT,
+           "FCCL replica recovery signal generation %d comm %p parentRank %d parentNRanks %d",
+           generation, entry.comm, entry.parentRank, entry.parentNRanks);
+      break;
+    }
+  }
+  if (diagnostics) {
+    if (globalMatches == 0 && globalMismatchIndex >= 0) {
+      WARN("FCCL replica recovery diagnostics generation=%d scope=global unmatched parentRank=%d parentNRanks=%d firstMismatch=%d expected=%d actual=%d",
+           generation, globalMismatchParentRank, globalParentNRanks,
+           globalMismatchIndex, globalMismatchExpected, globalMismatchActual);
+    }
+    if (localOuterMatches == 0 && localOuterMismatchIndex >= 0) {
+      WARN("FCCL replica recovery diagnostics generation=%d scope=local_outer unmatched parentRank=%d parentNRanks=%d firstMismatch=%d expected=%d actual=%d",
+           generation, localOuterMismatchParentRank, localOuterMismatchParentNRanks,
+           localOuterMismatchIndex, localOuterMismatchExpected, localOuterMismatchActual);
+    }
+    WARN("FCCL replica recovery diagnostics generation=%d readyPlans=%zu globalMatches=%d localOuterMatches=%d",
+         generation, readyPlans.size(), globalMatches, localOuterMatches);
+  }
+  INFO(NCCL_INIT, "FCCL replica recovery signal generation %d communicators %d",
+       generation, signaled);
+  return ncclSuccess;
+}
+
+NCCL_API(ncclResult_t, fcclSignalReplicaAllReduceRecoveryForComm, ncclComm_t comm, int generation);
+ncclResult_t fcclSignalReplicaAllReduceRecoveryForComm(
+    ncclComm_t comm, int generation) {
+  if (comm == NULL || generation <= 0) return ncclInvalidArgument;
+
+  std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+  for (auto& entry : fcclCommRegistry) {
+    if (entry.comm != comm) continue;
+    if (entry.comm->replicaRecoveryFlag == NULL) return ncclInvalidArgument;
+    if (entry.signaledGeneration >= generation) return ncclSuccess;
+    COMPILER_ATOMIC_STORE(
+        entry.comm->replicaRecoveryFlag,
+        static_cast<uint32_t>(generation),
+        std::memory_order_release);
+    entry.signaledGeneration = generation;
+    if (ncclParamReplicaRecoveryDiagnostics()) {
+      WARN("FCCL replica recovery diagnostics generation=%d scope=local_outer exact_bound matched comm=%p parentRank=%d parentNRanks=%d",
+           generation, entry.comm, entry.parentRank, entry.parentNRanks);
+    }
+    INFO(NCCL_INIT,
+         "FCCL exact communicator recovery signal generation %d comm %p parentRank %d parentNRanks %d",
+         generation, entry.comm, entry.parentRank, entry.parentNRanks);
+    return ncclSuccess;
+  }
+  return ncclInvalidArgument;
+}
+
+ncclResult_t fcclTryActivateReplicaAllReducePlan(ncclComm_t comm) {
+  if (comm == NULL) return ncclSuccess;
+  if (!ncclParamReplicaPlanAutoActivate()) return ncclSuccess;
+
+  int parentNRanks = 0;
+  int parentRank = 0;
+  int activatedGeneration = 0;
+  {
+    std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+    bool found = false;
+    for (auto& entry : fcclCommRegistry) {
+      if (entry.comm != comm) continue;
+      parentNRanks = entry.parentNRanks;
+      parentRank = entry.parentRank;
+      activatedGeneration = entry.activatedGeneration;
+      found = true;
+      break;
+    }
+    if (!found) return ncclSuccess;
+  }
+
+  fcclReplicaAllReducePlan target;
+  bool foundReadyPlan = false;
+  int waitedUs = 0;
+  const int pollLimitUs = fcclPlanPollMs() * 1000;
+  const int pollStepUs = 1000;
+  for (;;) {
+    bool foundPendingPlan = false;
+    {
+      std::lock_guard<std::mutex> lock(fcclReplicaPlanMutex);
+      for (const auto& plan : fcclReplicaPlans) {
+        if (plan.parentNRanks != parentNRanks) continue;
+        if (plan.generation <= activatedGeneration) continue;
+        if (!fcclCommMatchesParentRanks(comm, plan.parentRanks)) continue;
+        if (!fcclRankInVector(parentRank, plan.survivorRanks)) continue;
+        foundPendingPlan = true;
+        if (!fcclActivationFileReady(plan.activationFile)) continue;
+        target = plan;
+        foundReadyPlan = true;
+        break;
+      }
+    }
+    if (foundReadyPlan) break;
+    if (!foundPendingPlan || waitedUs >= pollLimitUs) return ncclSuccess;
+    usleep(pollStepUs);
+    waitedUs += pollStepUs;
+  }
+
+  bool shouldActivate = false;
+  {
+    std::lock_guard<std::mutex> lock(fcclCommRegistryMutex);
+    for (auto& entry : fcclCommRegistry) {
+      if (entry.comm != comm) continue;
+      if (entry.parentNRanks != target.parentNRanks) return ncclSuccess;
+      if (entry.activatedGeneration >= target.generation) return ncclSuccess;
+      if (!fcclCommMatchesParentRanks(comm, target.parentRanks)) return ncclSuccess;
+      if (!fcclRankInVector(entry.parentRank, target.survivorRanks)) return ncclSuccess;
+      entry.activatedGeneration = target.generation;
+      shouldActivate = true;
+      break;
+    }
+  }
+
+  if (!shouldActivate) return ncclSuccess;
+  ncclResult_t ret = fcclActivateReplicaAllReduceComm(
+      comm, target.generation, target.parentNRanks, target.survivorRanks);
+  if (ret == ncclSuccess && comm->replicaRecoveryFlag != NULL) {
+    COMPILER_ATOMIC_STORE(
+        comm->replicaRecoveryFlag, uint32_t{0}, std::memory_order_release);
+  }
+  return ret;
+}
+
+NCCL_API(ncclResult_t, fcclBypassFailedRanks, int generation, int parentNRanks, int survivorCount, const int* survivorRanks);
+ncclResult_t fcclBypassFailedRanks(int generation, int parentNRanks, int survivorCount, const int* survivorRanks) {
+  return fcclBypassReplicaAllReduce(generation, parentNRanks, survivorCount, survivorRanks);
+}
+
 NCCL_API(ncclResult_t, ncclCommInitRankConfig, ncclComm_t* comm, int nranks, ncclUniqueId commId, int myrank, ncclConfig_t *config);
 ncclResult_t ncclCommInitRankConfig(ncclComm_t *newcomm, int nranks, ncclUniqueId commId, int myrank, ncclConfig_t *config) {
   int cudaDev;
@@ -2683,7 +3156,20 @@ ncclResult_t ncclCommInitRankConfig(ncclComm_t *newcomm, int nranks, ncclUniqueI
     internalConfigPtr = &internalConfig;
   else
     internalConfigPtr = config;
-  NCCLCHECKGOTO(ncclCommInitRankDev(newcomm, nranks, 1, &commId, myrank, cudaDev, internalConfigPtr, __func__), ret, fail);
+
+  fcclReplicaAllReducePlan initPlan;
+  int initSurvivorRank = -1;
+  int initNRanks = nranks;
+  int initMyRank = myrank;
+  if (fcclFindReadyReplicaInitPlan(nranks, myrank, &initPlan, &initSurvivorRank)) {
+    initNRanks = (int)initPlan.survivorRanks.size();
+    initMyRank = initSurvivorRank;
+    INFO(NCCL_INIT,
+         "FCCL replica init bypass generation %d parentNRanks %d parentRank %d survivorRank %d survivorCount %d",
+         initPlan.generation, nranks, myrank, initMyRank, initNRanks);
+  }
+
+  NCCLCHECKGOTO(ncclCommInitRankDev(newcomm, initNRanks, 1, &commId, initMyRank, cudaDev, internalConfigPtr, __func__), ret, fail);
 
 exit:
   ncclGroupErrCheck(ret);
@@ -2694,6 +3180,7 @@ exit:
     }
     NVTX3_RANGE_ADD_PAYLOAD(CommInitRankConfig, NcclNvtxParamsCommInitRankSchema,
       NVTX3_PAYLOAD((*newcomm)->commHash, nranks, myrank, cudaDev));
+    if (ret == ncclSuccess) fcclCommRegistryAdd(*newcomm);
   }
   return ret;
 fail:
@@ -2730,6 +3217,7 @@ exit:
     }
     NVTX3_RANGE_ADD_PAYLOAD(CommInitRankScalable, NcclNvtxParamsCommInitRankSchema,
       NVTX3_PAYLOAD((*newcomm)->commHash, nranks, myrank, cudaDev));
+    if (ret == ncclSuccess) fcclCommRegistryAdd(*newcomm);
   }
   return ret;
 fail:
@@ -2897,6 +3385,7 @@ ncclResult_t ncclCommDestroy(ncclComm_t comm) {
     NVTX3_PAYLOAD(comm->commHash, nranks, rank, cudaDev));
 
   TRACE(NCCL_DESTROY, "comm %p rank %d nRanks %d cudaDev %d busId %lx", comm, rank, nranks, cudaDev, comm->busId);
+  fcclCommRegistryRemove(comm);
   NCCLCHECK(ncclGroupStartInternal());
   // Try and prevent a double free of the comm struct (user error)
   if (comm->rank == -1 || comm->nRanks == -1 || comm->cudaDev == -1 || comm->busId == -1) {

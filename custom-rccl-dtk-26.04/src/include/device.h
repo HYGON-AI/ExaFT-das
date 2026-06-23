@@ -510,6 +510,8 @@ struct ncclDevComm {
 
   // Flag to ask NCCL kernels to abort
   volatile uint32_t* abortFlag;
+  // Transient generation flag used to release collectives during recovery.
+  volatile uint32_t* replicaRecoveryFlag;
 
   // Channels, device side
   struct ncclDevChannel* channels/*[MAXCHANNELS]*/;

@@ -43,3 +43,22 @@ target_link_libraries(ftccl_allreduce_smoke PRIVATE nccl cudart)
 set_target_properties(ftccl_allreduce_smoke PROPERTIES
   BUILD_RPATH "${FTCCl_NCCL_HOME}/lib;${FTCCl_NCCL_HOME}/lib64;${CUDA_HOME}/lib64"
 )
+
+
+add_executable(ftccl_hsdp_allreduce_smoke
+  tests/ftccl_hsdp_allreduce_smoke.cu
+)
+target_include_directories(ftccl_hsdp_allreduce_smoke PRIVATE
+  ${FTCCl_NCCL_HOME}/include
+  ${CUDA_HOME}/include
+)
+target_link_directories(ftccl_hsdp_allreduce_smoke PRIVATE
+  ${FTCCl_NCCL_HOME}/lib
+  ${FTCCl_NCCL_HOME}/lib64
+  ${CUDA_HOME}/lib64
+)
+target_link_libraries(ftccl_hsdp_allreduce_smoke PRIVATE nccl cudart)
+set_target_properties(ftccl_hsdp_allreduce_smoke PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
+  BUILD_RPATH "${FTCCl_NCCL_HOME}/lib;${FTCCl_NCCL_HOME}/lib64;${CUDA_HOME}/lib64"
+)

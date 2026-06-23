@@ -33,6 +33,9 @@ using CommInitRankFn = ncclResult_t (*)(ncclComm_t*, int, ncclUniqueId, int);
 using CommInitRankConfigFn = ncclResult_t (*)(ncclComm_t*, int, ncclUniqueId, int, ncclConfig_t*);
 using CommAbortFn = ncclResult_t (*)(ncclComm_t);
 using CommUserRankFn = ncclResult_t (*)(const ncclComm_t, int*);
+using FcclSignalRecoveryFn = ncclResult_t (*)(int);
+using FcclSignalRecoveryForCommFn = ncclResult_t (*)(ncclComm_t, int);
+using FcclTryActivatePlanFn = ncclResult_t (*)(ncclComm_t);
 using GroupStartFn = ncclResult_t (*)();
 using GroupEndFn = ncclResult_t (*)();
 using AllReduceFn = ncclResult_t (*)(const void*, void*, size_t, ncclDataType_t, ncclRedOp_t, ncclComm_t, cudaStream_t);
@@ -40,12 +43,17 @@ using ReduceScatterFn = ncclResult_t (*)(const void*, void*, size_t, ncclDataTyp
 using AllGatherFn = ncclResult_t (*)(const void*, void*, size_t, ncclDataType_t, ncclComm_t, cudaStream_t);
 using BroadcastFn = ncclResult_t (*)(const void*, void*, size_t, ncclDataType_t, int, ncclComm_t, cudaStream_t);
 using ReduceFn = ncclResult_t (*)(const void*, void*, size_t, ncclDataType_t, ncclRedOp_t, int, ncclComm_t, cudaStream_t);
+using SendFn = ncclResult_t (*)(const void*, size_t, ncclDataType_t, int, ncclComm_t, cudaStream_t);
+using RecvFn = ncclResult_t (*)(void*, size_t, ncclDataType_t, int, ncclComm_t, cudaStream_t);
 using CcldGetMetricsFn = ncclResult_t (*)(const ncclComm_t, int, void*, size_t);
 
 CommInitRankFn realCommInitRank = nullptr;
 CommInitRankConfigFn realCommInitRankConfig = nullptr;
 CommAbortFn realCommAbort = nullptr;
 CommUserRankFn realCommUserRank = nullptr;
+FcclSignalRecoveryFn fcclSignalRecovery = nullptr;
+FcclSignalRecoveryForCommFn fcclSignalRecoveryForComm = nullptr;
+FcclTryActivatePlanFn fcclTryActivatePlan = nullptr;
 GroupStartFn realGroupStart = nullptr;
 GroupEndFn realGroupEnd = nullptr;
 AllReduceFn realAllReduce = nullptr;
@@ -53,11 +61,19 @@ ReduceScatterFn realReduceScatter = nullptr;
 AllGatherFn realAllGather = nullptr;
 BroadcastFn realBroadcast = nullptr;
 ReduceFn realReduce = nullptr;
+SendFn realSend = nullptr;
+RecvFn realRecv = nullptr;
 CcldGetMetricsFn realCcldGetMetrics = nullptr;
 
 std::mutex gMu;
 std::atomic<bool> gBypassStarted{false};
+std::atomic<int> gHsdpInterruptGeneration{0};
+std::atomic<int> gHsdpAcknowledgedGeneration{0};
+std::atomic<int> gHsdpLoggedInterruptGeneration{0};
+std::once_flag gHsdpWatcherOnce;
 int gFullSizeCommOrdinal = 0;
+std::vector<ncclComm_t> gHsdpBoundComms;
+std::vector<ncclComm_t> gHsdpInterruptComms;
 
 struct CommState {
   int parentRank = -1;
@@ -80,6 +96,8 @@ enum class OpKind {
   AllGather,
   Broadcast,
   Reduce,
+  Send,
+  Recv,
 };
 
 struct PendingOp {
@@ -102,6 +120,7 @@ struct ThreadGroupState {
 
 thread_local ThreadGroupState tlsGroup;
 thread_local bool tlsSkipRealOp = false;
+thread_local bool tlsBindNextHsdpCollective = false;
 
 template <typename T>
 T loadSym(T& slot, const char* name) {
@@ -358,6 +377,41 @@ std::vector<int> makeSurvivors(int nranks, int deadRank) {
   return ranks;
 }
 
+
+bool containsRank(const std::vector<int>& ranks, int rank) {
+  return std::find(ranks.begin(), ranks.end(), rank) != ranks.end();
+}
+
+std::vector<int> parseRankList(const std::string& text) {
+  std::vector<int> ranks;
+  std::stringstream ss(text);
+  std::string item;
+  while (std::getline(ss, item, ',')) {
+    char* end = nullptr;
+    long parsed = strtol(item.c_str(), &end, 10);
+    if (end != item.c_str()) ranks.push_back(static_cast<int>(parsed));
+  }
+  std::sort(ranks.begin(), ranks.end());
+  ranks.erase(std::unique(ranks.begin(), ranks.end()), ranks.end());
+  return ranks;
+}
+
+std::vector<int> makeSurvivors(int nranks, const std::vector<int>& failedRanks) {
+  std::vector<int> ranks;
+  ranks.reserve(nranks > static_cast<int>(failedRanks.size()) ? nranks - failedRanks.size() : 0);
+  for (int r = 0; r < nranks; ++r) {
+    if (!containsRank(failedRanks, r)) ranks.push_back(r);
+  }
+  return ranks;
+}
+
+int parentToSurvivor(int parentRank, const std::vector<int>& survivors) {
+  for (size_t i = 0; i < survivors.size(); ++i) {
+    if (survivors[i] == parentRank) return static_cast<int>(i);
+  }
+  return -1;
+}
+
 uint64_t nowUsec() {
   auto now = std::chrono::steady_clock::now().time_since_epoch();
   return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(now).count());
@@ -375,6 +429,10 @@ const char* opKindName(OpKind kind) {
       return "broadcast";
     case OpKind::Reduce:
       return "reduce";
+    case OpKind::Send:
+      return "send";
+    case OpKind::Recv:
+      return "recv";
   }
   return "unknown";
 }
@@ -506,25 +564,33 @@ std::string detectionReasonJson(const char* reason) {
   return out;
 }
 
-std::vector<int> configuredSurvivors(int nranks, int deadRank) {
+std::vector<int> configuredFailedRanks(const CommState& st) {
   std::string text;
-  if (!readTextFile(pathFor("survivors"), &text)) return makeSurvivors(nranks, deadRank);
-
-  std::vector<int> ranks;
-  std::stringstream ss(text);
-  std::string item;
-  while (std::getline(ss, item, ',')) {
-    char* end = nullptr;
-    long parsed = strtol(item.c_str(), &end, 10);
-    if (end != item.c_str()) ranks.push_back(static_cast<int>(parsed));
+  if (readTextFile(pathFor("failed_ranks"), &text)) {
+    std::vector<int> ranks = parseRankList(text);
+    if (!ranks.empty()) return ranks;
   }
-  return ranks.empty() ? makeSurvivors(nranks, deadRank) : ranks;
+  int fileRank = st.deadRank;
+  if (readIntFile(pathFor("failed_rank"), &fileRank)) return std::vector<int>{fileRank};
+  int envRank = envInt("FTCCL_BYPASS_DEAD_RANK", st.deadRank);
+  return envRank >= 0 ? std::vector<int>{envRank} : std::vector<int>{};
+}
+
+std::vector<int> configuredSurvivors(int nranks, const std::vector<int>& failedRanks) {
+  std::string text;
+  if (!readTextFile(pathFor("survivors"), &text)) return makeSurvivors(nranks, failedRanks);
+  std::vector<int> ranks = parseRankList(text);
+  return ranks.empty() ? makeSurvivors(nranks, failedRanks) : ranks;
+}
+
+std::vector<int> configuredSurvivors(int nranks, int deadRank) {
+  return configuredSurvivors(nranks, deadRank >= 0 ? std::vector<int>{deadRank} : std::vector<int>{});
 }
 
 int configuredDeadRank(const CommState& st) {
-  int fileRank = st.deadRank;
-  if (readIntFile(pathFor("failed_rank"), &fileRank)) return fileRank;
-  return envInt("FTCCL_BYPASS_DEAD_RANK", st.deadRank);
+  std::vector<int> failedRanks = configuredFailedRanks(st);
+  if (!failedRanks.empty()) return failedRanks.front();
+  return st.deadRank;
 }
 
 std::string configuredGenerationText() {
@@ -537,6 +603,97 @@ std::string nextGenerationText() {
   int generation = 0;
   readIntFile(pathFor("generation"), &generation);
   return std::to_string(generation + 1) + "\n";
+}
+
+void trackHsdpInterruptComm(ncclComm_t comm) {
+  if (comm == nullptr || envStr("FTCCL_RECOVERY_MODE", "dp") != "hsdp") return;
+  std::lock_guard<std::mutex> lock(gMu);
+  if (std::find(gHsdpInterruptComms.begin(), gHsdpInterruptComms.end(), comm) ==
+      gHsdpInterruptComms.end()) {
+    gHsdpInterruptComms.push_back(comm);
+  }
+}
+
+std::vector<ncclComm_t> interruptibleHsdpComms() {
+  std::lock_guard<std::mutex> lock(gMu);
+  std::vector<ncclComm_t> comms = gHsdpBoundComms;
+  for (ncclComm_t comm : gHsdpInterruptComms) {
+    if (std::find(comms.begin(), comms.end(), comm) == comms.end()) {
+      comms.push_back(comm);
+    }
+  }
+  return comms;
+}
+
+void resetBoundHsdpCollectives() {
+  std::lock_guard<std::mutex> lock(gMu);
+  gHsdpBoundComms.clear();
+  gHsdpInterruptComms.clear();
+}
+
+void bindNextHsdpCollective(ncclComm_t comm) {
+  if (!tlsBindNextHsdpCollective) return;
+  {
+    std::lock_guard<std::mutex> lock(gMu);
+    if (std::find(gHsdpBoundComms.begin(), gHsdpBoundComms.end(), comm) ==
+        gHsdpBoundComms.end()) {
+      gHsdpBoundComms.push_back(comm);
+    }
+  }
+  tlsBindNextHsdpCollective = false;
+  logf(1, "HSDP bound recovery communicator comm=%p", comm);
+}
+
+void hsdpRecoveryWatcher() {
+  int lastGeneration = 0;
+  while (true) {
+    if (triggerPresent()) {
+      int generation = 0;
+      if (readIntFile(pathFor("generation"), &generation) &&
+          generation > lastGeneration) {
+        auto signalFn = loadOptionalSym(
+            fcclSignalRecovery, "fcclSignalReplicaAllReduceRecovery");
+        if (signalFn != nullptr) {
+          ncclResult_t result = signalFn(generation);
+          std::vector<ncclComm_t> boundComms = interruptibleHsdpComms();
+          bool allBoundSignaled = true;
+          ncclResult_t boundResult = ncclSuccess;
+          auto signalBoundFn = loadOptionalSym(
+                fcclSignalRecoveryForComm,
+                "fcclSignalReplicaAllReduceRecoveryForComm");
+          for (ncclComm_t comm : boundComms) {
+            boundResult = signalBoundFn == nullptr
+                              ? ncclInternalError
+                              : signalBoundFn(comm, generation);
+            if (boundResult != ncclSuccess) {
+              allBoundSignaled = false;
+              break;
+            }
+          }
+          if (result == ncclSuccess && allBoundSignaled) {
+            gHsdpInterruptGeneration.store(generation, std::memory_order_release);
+            lastGeneration = generation;
+            logf(1, "HSDP recovery watcher signaled generation=%d boundComms=%zu",
+                 generation, boundComms.size());
+          } else {
+            logf(0,
+                 "HSDP recovery watcher failed generation=%d globalResult=%d boundResult=%d boundComms=%zu",
+                 generation, static_cast<int>(result),
+                 static_cast<int>(boundResult), boundComms.size());
+          }
+        }
+      }
+    }
+    usleep(1000);
+  }
+}
+
+void startHsdpRecoveryWatcher() {
+  if (envStr("FTCCL_RECOVERY_MODE", "dp") != "hsdp") return;
+  if (!envFlag("FTCCL_HSDP_RECOVERY_WATCHER", false)) return;
+  std::call_once(gHsdpWatcherOnce, [] {
+    std::thread(hsdpRecoveryWatcher).detach();
+  });
 }
 
 void updateState(ncclComm_t comm, const CommState& st);
@@ -784,15 +941,20 @@ bool shouldPropagateRecoverableError(ncclComm_t comm, const CommState& st, const
   if (!envFlag("FTCCL_BYPASS_PROPAGATE_ERROR_BEFORE_BYPASS", false) &&
       !exists(pathFor("propagate_error"))) return false;
   if (st.bypassed || st.propagatedRecoverableError) return false;
-  int deadRank = configuredDeadRank(st);
-  if (st.parentRank == deadRank) return false;
-  if (st.parentNranks <= 1 || deadRank < 0 || deadRank >= st.parentNranks) return false;
+  std::vector<int> failedRanks = configuredFailedRanks(st);
+  int deadRank = failedRanks.empty() ? -1 : failedRanks.front();
+  if (containsRank(failedRanks, st.parentRank)) return false;
+  if (st.parentNranks <= 1 || failedRanks.empty()) return false;
+  for (int rank : failedRanks) {
+    if (rank < 0 || rank >= st.parentNranks) return false;
+  }
 
   std::string marker = rankPath("error_propagated", st.parentRank);
   if (exists(marker)) return false;
 
-  std::vector<int> survivors = configuredSurvivors(st.parentNranks, deadRank);
+  std::vector<int> survivors = configuredSurvivors(st.parentNranks, failedRanks);
   writeTextFile(pathFor("failed_rank"), std::to_string(deadRank) + "\n", st.parentRank);
+  writeTextFile(pathFor("failed_ranks"), joinRanks(failedRanks), st.parentRank);
   writeTextFile(pathFor("survivors"), joinRanks(survivors), st.parentRank);
   writeTextFile(pathFor("generation"), configuredGenerationText(), st.parentRank);
   touchFile(marker, st.parentRank);
@@ -848,6 +1010,7 @@ void recordComm(ncclComm_t comm, int nranks, int rank) {
   gComms[comm] = st;
   logf(1, "record comm=%p parentRank=%d parentNranks=%d fullSizeOrdinal=%d deadRank=%d",
        comm, rank, nranks, st.fullSizeOrdinal, st.deadRank);
+  startHsdpRecoveryWatcher();
 }
 
 [[noreturn]] void parkVictim(ncclComm_t comm, CommState st) {
@@ -873,13 +1036,34 @@ void recordComm(ncclComm_t comm, int nranks, int rank) {
 
 ncclResult_t performBypassIfNeeded(ncclComm_t comm, const char* where) {
   if (!enabled()) return ncclSuccess;
+  if (envStr("FTCCL_RECOVERY_MODE", "dp") == "hsdp") {
+    trackHsdpInterruptComm(comm);
+    int interruptGeneration =
+        gHsdpInterruptGeneration.load(std::memory_order_acquire);
+    int acknowledgedGeneration =
+        gHsdpAcknowledgedGeneration.load(std::memory_order_acquire);
+    if (interruptGeneration > acknowledgedGeneration) {
+      int loggedGeneration =
+          gHsdpLoggedInterruptGeneration.load(std::memory_order_relaxed);
+      if (loggedGeneration < interruptGeneration &&
+          gHsdpLoggedInterruptGeneration.compare_exchange_strong(
+              loggedGeneration, interruptGeneration, std::memory_order_relaxed)) {
+        logf(0,
+             "HSDP host interrupt generation=%d at %s comm=%p; returning recoverable error",
+             interruptGeneration, where, comm);
+      }
+      return ncclSystemError;
+    }
+    return ncclSuccess;
+  }
 
   tlsSkipRealOp = false;
   CommState st = getOrCreateState(comm);
-  st.deadRank = configuredDeadRank(st);
+  std::vector<int> failedRanks = configuredFailedRanks(st);
+  st.deadRank = failedRanks.empty() ? configuredDeadRank(st) : failedRanks.front();
   updateState(comm, st);
   std::string victimMode = envStr("FTCCL_BYPASS_VICTIM_MODE", "park");
-  if (gBypassStarted.load(std::memory_order_acquire) && st.parentRank == st.deadRank &&
+  if (gBypassStarted.load(std::memory_order_acquire) && containsRank(failedRanks, st.parentRank) &&
       victimMode == "noop") {
     tlsSkipRealOp = true;
     return ncclSuccess;
@@ -887,14 +1071,22 @@ ncclResult_t performBypassIfNeeded(ncclComm_t comm, const char* where) {
   if (st.bypassed) return ncclSuccess;
   if (!triggerPresent()) return ncclSuccess;
 
-  if (st.parentNranks <= 1 || st.deadRank < 0 || st.deadRank >= st.parentNranks) {
-    if (st.parentNranks <= 1) return ncclSuccess;
-    logf(0, "invalid bypass config at %s: nranks=%d deadRank=%d", where, st.parentNranks, st.deadRank);
+  // Replica failures are expressed in the parent communicator rank space.
+  // Other communicators use independent rank spaces and bypass registrations.
+  int expectedWorld = envInt(
+      "FTCCL_BYPASS_WORLD_SIZE", envInt("WORLD_SIZE", st.parentNranks));
+  if (st.parentNranks != expectedWorld) return ncclSuccess;
+
+  if (failedRanks.empty()) {
+    logf(0, "invalid bypass config at %s: no failed ranks", where);
     return ncclInvalidArgument;
   }
-
-  int expectedWorld = envInt("FTCCL_BYPASS_WORLD_SIZE", envInt("WORLD_SIZE", st.parentNranks));
-  if (st.parentNranks != expectedWorld) return ncclSuccess;
+  for (int rank : failedRanks) {
+    if (rank < 0 || rank >= st.parentNranks) {
+      logf(0, "invalid bypass config at %s: nranks=%d failedRank=%d", where, st.parentNranks, rank);
+      return ncclInvalidArgument;
+    }
+  }
 
   int minOrdinal = envInt("FTCCL_BYPASS_MIN_COMM_ORDINAL", 1);
   if (!gBypassStarted.load(std::memory_order_acquire) && st.fullSizeOrdinal > 0 &&
@@ -908,7 +1100,7 @@ ncclResult_t performBypassIfNeeded(ncclComm_t comm, const char* where) {
     return ncclSystemError;
   }
 
-  if (st.parentRank == st.deadRank) {
+  if (containsRank(failedRanks, st.parentRank)) {
     gBypassStarted.store(true, std::memory_order_release);
     st.victimParked = true;
     st.bypassed = true;
@@ -922,18 +1114,21 @@ ncclResult_t performBypassIfNeeded(ncclComm_t comm, const char* where) {
     parkVictim(comm, st);
   }
 
-  std::vector<int> survivors = configuredSurvivors(st.parentNranks, st.deadRank);
+  std::vector<int> survivors = configuredSurvivors(st.parentNranks, failedRanks);
   int timeout = envInt("FTCCL_BYPASS_TIMEOUT_SEC", 30);
-  logf(0, "rank %d starting bypass at %s comm=%p deadRank=%d survivors=%zu",
-       st.parentRank, where, comm, st.deadRank, survivors.size());
+  logf(0, "rank %d starting bypass at %s comm=%p failedRanks=%s survivors=%zu",
+       st.parentRank, where, comm, joinRanks(failedRanks).c_str(), survivors.size());
   gBypassStarted.store(true, std::memory_order_release);
   writeTextFile(pathFor("failed_rank"), std::to_string(st.deadRank) + "\n", st.parentRank);
+  writeTextFile(pathFor("failed_ranks"), joinRanks(failedRanks), st.parentRank);
   writeTextFile(pathFor("survivors"), joinRanks(survivors), st.parentRank);
   writeTextFile(pathFor("generation"), configuredGenerationText(), st.parentRank);
 
-  if (!waitFile(rankPath("killed", st.deadRank), timeout)) {
-    logf(0, "rank %d timed out waiting for victim rank %d", st.parentRank, st.deadRank);
-    return ncclSystemError;
+  for (int rank : failedRanks) {
+    if (!waitFile(rankPath("killed", rank), timeout)) {
+      logf(0, "rank %d timed out waiting for victim rank %d", st.parentRank, rank);
+      return ncclSystemError;
+    }
   }
   usleep(envInt("FTCCL_BYPASS_SETTLE_USEC", 200000));
 
@@ -961,7 +1156,7 @@ ncclResult_t performBypassIfNeeded(ncclComm_t comm, const char* where) {
 
   st.bypassed = true;
   st.survivorCount = static_cast<int>(survivors.size());
-  st.survivorRank = parentToSurvivor(st.parentRank, st.deadRank);
+  st.survivorRank = parentToSurvivor(st.parentRank, survivors);
   updateState(comm, st);
   logf(0, "rank %d bypass complete: survivorRank=%d survivorCount=%d",
        st.parentRank, st.survivorRank, st.survivorCount);
@@ -971,13 +1166,17 @@ ncclResult_t performBypassIfNeeded(ncclComm_t comm, const char* where) {
 int mapRoot(ncclComm_t comm, int root) {
   CommState st = getOrCreateState(comm);
   if (!st.bypassed) return root;
-  int mapped = parentToSurvivor(root, st.deadRank);
+  std::vector<int> failedRanks = configuredFailedRanks(st);
+  std::vector<int> survivors = configuredSurvivors(st.parentNranks, failedRanks);
+  int mapped = parentToSurvivor(root, survivors);
   return mapped < 0 ? root : mapped;
 }
 
 ncclResult_t replayOp(const PendingOp& op) {
-  ncclResult_t probeRes = runCollectiveProbe(op.comm, op, "group-replay");
-  if (probeRes != ncclSuccess) return probeRes;
+  if (op.kind != OpKind::Send && op.kind != OpKind::Recv) {
+    ncclResult_t probeRes = runCollectiveProbe(op.comm, op, "group-replay");
+    if (probeRes != ncclSuccess) return probeRes;
+  }
   ncclResult_t res = performBypassIfNeeded(op.comm, "group-replay");
   if (res != ncclSuccess) return res;
   if (tlsSkipRealOp) return ncclSuccess;
@@ -993,6 +1192,10 @@ ncclResult_t replayOp(const PendingOp& op) {
       return loadSym(realBroadcast, "ncclBroadcast")(op.sendbuff, op.recvbuff, op.count, op.datatype, mapRoot(op.comm, op.root), op.comm, op.stream);
     case OpKind::Reduce:
       return loadSym(realReduce, "ncclReduce")(op.sendbuff, op.recvbuff, op.count, op.datatype, op.op, mapRoot(op.comm, op.root), op.comm, op.stream);
+    case OpKind::Send:
+      return loadSym(realSend, "ncclSend")(op.sendbuff, op.count, op.datatype, op.root, op.comm, op.stream);
+    case OpKind::Recv:
+      return loadSym(realRecv, "ncclRecv")(op.recvbuff, op.count, op.datatype, op.root, op.comm, op.stream);
   }
   return ncclInternalError;
 }
@@ -1005,6 +1208,32 @@ bool deferOp(PendingOp op) {
 
 }  // namespace
 
+extern "C" int ftcclHsdpBindNextCollective() {
+  tlsBindNextHsdpCollective = true;
+  return 0;
+}
+
+extern "C" int ftcclHsdpResetBoundCollectives() {
+  resetBoundHsdpCollectives();
+  tlsBindNextHsdpCollective = false;
+  return 0;
+}
+
+extern "C" int ftcclHsdpAcknowledgeRecovery(int generation) {
+  if (generation <= 0) return -1;
+  int acknowledged =
+      gHsdpAcknowledgedGeneration.load(std::memory_order_acquire);
+  while (acknowledged < generation &&
+         !gHsdpAcknowledgedGeneration.compare_exchange_weak(
+             acknowledged, generation, std::memory_order_release,
+             std::memory_order_acquire)) {
+  }
+  if (acknowledged < generation) {
+    logf(1, "HSDP host interrupt acknowledged generation=%d", generation);
+  }
+  return 0;
+}
+
 extern "C" ncclResult_t ncclCommInitRank(ncclComm_t* comm, int nranks, ncclUniqueId id, int rank) {
   ncclResult_t res = loadSym(realCommInitRank, "ncclCommInitRank")(comm, nranks, id, rank);
   if (res == ncclSuccess && comm && *comm) recordComm(*comm, nranks, rank);
@@ -1015,6 +1244,19 @@ extern "C" ncclResult_t ncclCommInitRankConfig(ncclComm_t* comm, int nranks, ncc
   ncclResult_t res = loadSym(realCommInitRankConfig, "ncclCommInitRankConfig")(comm, nranks, id, rank, config);
   if (res == ncclSuccess && comm && *comm) recordComm(*comm, nranks, rank);
   return res;
+}
+
+extern "C" ncclResult_t ncclCommAbort(ncclComm_t comm) {
+  if (comm != nullptr && envStr("FTCCL_RECOVERY_MODE", "dp") == "hsdp" &&
+      triggerPresent()) {
+    auto activateFn = loadOptionalSym(
+        fcclTryActivatePlan, "fcclTryActivateReplicaAllReducePlan");
+    if (activateFn != nullptr) {
+      ncclResult_t result = activateFn(comm);
+      if (result != ncclSuccess) return result;
+    }
+  }
+  return loadSym(realCommAbort, "ncclCommAbort")(comm);
 }
 
 extern "C" ncclResult_t ncclGroupStart() {
@@ -1055,6 +1297,7 @@ extern "C" ncclResult_t ncclAllReduce(const void* sendbuff, void* recvbuff, size
                                       ncclDataType_t datatype, ncclRedOp_t op,
                                       ncclComm_t comm, cudaStream_t stream) {
   PendingOp pending{OpKind::AllReduce, sendbuff, recvbuff, count, datatype, op, 0, comm, stream};
+  bindNextHsdpCollective(comm);
   if (deferOp(pending)) return ncclSuccess;
   ncclResult_t probeRes = runCollectiveProbe(comm, pending, "allreduce");
   if (probeRes != ncclSuccess) return probeRes;
@@ -1113,4 +1356,30 @@ extern "C" ncclResult_t ncclReduce(const void* sendbuff, void* recvbuff, size_t 
   if (res != ncclSuccess) return res;
   if (tlsSkipRealOp) return ncclSuccess;
   return loadSym(realReduce, "ncclReduce")(sendbuff, recvbuff, count, datatype, op, mapRoot(comm, root), comm, stream);
+}
+
+extern "C" ncclResult_t ncclSend(const void* sendbuff, size_t count,
+                                  ncclDataType_t datatype, int peer,
+                                  ncclComm_t comm, cudaStream_t stream) {
+  if (envStr("FTCCL_RECOVERY_MODE", "dp") != "hsdp") {
+    return loadSym(realSend, "ncclSend")(sendbuff, count, datatype, peer, comm, stream);
+  }
+  PendingOp pending{OpKind::Send, sendbuff, nullptr, count, datatype, ncclSum, peer, comm, stream};
+  if (deferOp(pending)) return ncclSuccess;
+  ncclResult_t res = performBypassIfNeeded(comm, "send");
+  if (res != ncclSuccess) return res;
+  return loadSym(realSend, "ncclSend")(sendbuff, count, datatype, peer, comm, stream);
+}
+
+extern "C" ncclResult_t ncclRecv(void* recvbuff, size_t count,
+                                  ncclDataType_t datatype, int peer,
+                                  ncclComm_t comm, cudaStream_t stream) {
+  if (envStr("FTCCL_RECOVERY_MODE", "dp") != "hsdp") {
+    return loadSym(realRecv, "ncclRecv")(recvbuff, count, datatype, peer, comm, stream);
+  }
+  PendingOp pending{OpKind::Recv, nullptr, recvbuff, count, datatype, ncclSum, peer, comm, stream};
+  if (deferOp(pending)) return ncclSuccess;
+  ncclResult_t res = performBypassIfNeeded(comm, "recv");
+  if (res != ncclSuccess) return res;
+  return loadSym(realRecv, "ncclRecv")(recvbuff, count, datatype, peer, comm, stream);
 }

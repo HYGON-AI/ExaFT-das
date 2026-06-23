@@ -565,7 +565,9 @@ __device__ __forceinline__ void ncclKernelMain(struct ncclDevKernelArgs const* a
 
     // Check whether the last operation was aborted and make sure all threads exit
     bool aborted = false;
-    if (tid == 0) aborted = *ncclShmem.comm.abortFlag;
+    if (tid == 0) {
+      aborted = *ncclShmem.comm.abortFlag || *ncclShmem.comm.replicaRecoveryFlag;
+    }
     aborted = __any(aborted); // publish ncclShmem.work
     if (tid == 0 && args->workStorageType == ncclDevWorkStorageTypeFifo) {
       // ncclShmem.workConsumed written by loadWorkBatchToShmem before barrier_red_or()

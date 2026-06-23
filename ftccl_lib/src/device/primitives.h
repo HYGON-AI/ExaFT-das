@@ -144,7 +144,8 @@ __device__ inline int checkAbort(int &abortCache, const int abortValue, int &spi
   if (abortCache & abortValue) return 1;
   if (++spins < NCCL_SPINS_BEFORE_CHECK_ABORT) return 0;
   spins = 0;
-  int abort = *ncclShmem.comm.abortFlag;
+  int abort = *ncclShmem.comm.abortFlag ||
+              *ncclShmem.comm.replicaRecoveryFlag;
   if (abort) {
     ncclShmem.aborted = abort;
     abortCache |= abortValue;

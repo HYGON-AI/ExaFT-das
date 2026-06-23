@@ -3021,6 +3021,7 @@ ncclResult_t ncclEnqueueCheck(struct ncclInfo* info) {
     WARN("%s: communicator was revoked", info->opName);
     return ncclGroupErrCheck(ncclInvalidUsage);
   }
+  NCCLCHECK(fcclTryActivateReplicaAllReducePlan(info->comm));
   // Profiler - If a group API event has already started, update the profilerGroupDepth so that the depth
   // updates correctly for implicit ncclGroupStartInternal and ncclGroupEndInternal calls
   if (ncclProfilerApiState.profilerGroupDepth > 0) {

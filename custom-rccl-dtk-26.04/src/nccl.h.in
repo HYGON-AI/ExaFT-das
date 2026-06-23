@@ -208,6 +208,20 @@ ncclResult_t  ncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, co
 ncclResult_t pncclCommPrepareSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
 ncclResult_t  ncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
 ncclResult_t pncclCommActivateSurvivorTopo(ncclComm_t comm, int survivorCount, const int* survivorRanks);
+ncclResult_t  fcclBypassReplicaAllReduce(int generation, int parentNRanks, int survivorCount, const int* survivorRanks);
+ncclResult_t pfcclBypassReplicaAllReduce(int generation, int parentNRanks, int survivorCount, const int* survivorRanks);
+ncclResult_t  fcclRegisterReplicaAllReducePlan(int generation, int parentNRanks, int survivorCount, const int* survivorRanks, const char* activationFile);
+ncclResult_t pfcclRegisterReplicaAllReducePlan(int generation, int parentNRanks, int survivorCount, const int* survivorRanks, const char* activationFile);
+ncclResult_t  fcclRegisterReplicaAllReducePlanForRanks(int generation, int parentNRanks, const int* parentRanks, int survivorCount, const int* survivorRanks, const char* activationFile);
+ncclResult_t pfcclRegisterReplicaAllReducePlanForRanks(int generation, int parentNRanks, const int* parentRanks, int survivorCount, const int* survivorRanks, const char* activationFile);
+ncclResult_t  fcclTryActivateReplicaAllReducePlan(ncclComm_t comm);
+ncclResult_t pfcclTryActivateReplicaAllReducePlan(ncclComm_t comm);
+ncclResult_t  fcclSignalReplicaAllReduceRecovery(int generation);
+ncclResult_t pfcclSignalReplicaAllReduceRecovery(int generation);
+ncclResult_t  fcclSignalReplicaAllReduceRecoveryForComm(ncclComm_t comm, int generation);
+ncclResult_t pfcclSignalReplicaAllReduceRecoveryForComm(ncclComm_t comm, int generation);
+ncclResult_t  fcclBypassFailedRanks(int generation, int parentNRanks, int survivorCount, const int* survivorRanks);
+ncclResult_t pfcclBypassFailedRanks(int generation, int parentNRanks, int survivorCount, const int* survivorRanks);
 
 /*! @brief      Creates a clique of communicators (single process version).
     @details    This is a convenience function to create a single-process communicator clique.

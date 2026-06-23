@@ -522,6 +522,7 @@ struct ncclComm {
   // Flag to ask NCCL kernels to abort
   uint32_t* abortFlag;
   uint32_t* abortFlagDev;
+  uint32_t* replicaRecoveryFlag;
   int* abortFlagRefCount;
   uint32_t* childAbortFlag;
   uint32_t* childAbortFlagDev;

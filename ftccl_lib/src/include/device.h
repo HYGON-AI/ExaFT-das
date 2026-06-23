@@ -463,6 +463,7 @@ struct ncclKernelComm {
 
   // Flag to ask NCCL kernels to abort
   volatile uint32_t* abortFlag;
+  volatile uint32_t* replicaRecoveryFlag;
 
   // Channels, device side
   struct ncclDevChannel* channels/*[MAXCHANNELS]*/;

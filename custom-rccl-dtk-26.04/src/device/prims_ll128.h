@@ -88,7 +88,8 @@ private:
   inline __device__ int checkAbort(int &spins, int i, int send) {
     spins++;
     if (abort == 0 && spins == NCCL_SPINS_BEFORE_CHECK_ABORT) {
-      abort = __atomic_load_n(ncclShmem.comm.abortFlag, __ATOMIC_SEQ_CST);
+      abort = __atomic_load_n(ncclShmem.comm.abortFlag, __ATOMIC_SEQ_CST) ||
+              __atomic_load_n(ncclShmem.comm.replicaRecoveryFlag, __ATOMIC_SEQ_CST);
       spins = 0;
     }
     return abort;

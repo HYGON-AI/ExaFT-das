@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import os
 
 from . import state
 from .patch_utils import wrap_attr
@@ -300,11 +301,23 @@ def _install_training_patch() -> None:
     )
 
 
+def _install_hsdp_training_patch() -> None:
+    from .runtime import install_hsdp_recovery_runtime
+
+    os.environ.setdefault("FCCL_REPLICA_PLAN_POLL_MS", "5000")
+    os.environ.setdefault("FTCCL_HSDP_RECOVERY_WATCHER", "1")
+    os.environ.setdefault("NCCL_REPLICA_PLAN_AUTO_ACTIVATE", "0")
+    install_hsdp_recovery_runtime()
+
+
 def install() -> None:
     if RUNTIME.installed or not state.enabled():
         return
-    _install_parallel_state_patch()
-    _install_dataloader_patch()
-    _install_training_patch()
+    if state.recovery_mode() == "hsdp":
+        _install_hsdp_training_patch()
+    else:
+        _install_parallel_state_patch()
+        _install_dataloader_patch()
+        _install_training_patch()
     RUNTIME.installed = True
-    state.log("installed Megatron survivor patch")
+    state.log(f"installed Megatron {state.recovery_mode()} survivor patch")

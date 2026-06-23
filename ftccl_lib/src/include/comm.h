@@ -648,6 +648,7 @@ struct ncclComm {
   uint32_t* abortFlag;
   uint32_t* abortFlagDev;
   int* abortFlagRefCount;
+  uint32_t* replicaRecoveryFlag;
   uint32_t* childAbortFlag;
   uint32_t* childAbortFlagDev;
   uint32_t destroyFlag;

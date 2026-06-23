@@ -35,7 +35,8 @@
       while (__hip_atomic_load(barriers, __ATOMIC_ACQUIRE, __HIP_MEMORY_SCOPE_WORKGROUP) < barrier_next) { \
         spins++; \
         if (spins == NCCL_SPINS_BEFORE_CHECK_ABORT) { \
-          if (__atomic_load_n(ncclShmem.comm.abortFlag, __ATOMIC_SEQ_CST)) { \
+          if (__atomic_load_n(ncclShmem.comm.abortFlag, __ATOMIC_SEQ_CST) || \
+              __atomic_load_n(ncclShmem.comm.replicaRecoveryFlag, __ATOMIC_SEQ_CST)) { \
             ncclShmem.aborted = 1; \
             break; \
           } \

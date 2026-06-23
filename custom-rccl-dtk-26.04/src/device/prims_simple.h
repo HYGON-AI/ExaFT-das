@@ -80,7 +80,8 @@ private:
   inline __device__ bool checkAbort(int &spins) {
     spins++;
     if (!(flags & Aborted) && spins == NCCL_SPINS_BEFORE_CHECK_ABORT) {
-      if (__atomic_load_n(ncclShmem.comm.abortFlag, __ATOMIC_SEQ_CST)) {
+      if (__atomic_load_n(ncclShmem.comm.abortFlag, __ATOMIC_SEQ_CST) ||
+          __atomic_load_n(ncclShmem.comm.replicaRecoveryFlag, __ATOMIC_SEQ_CST)) {
         flags |= Aborted;
         ncclShmem.aborted = 1;
       }
@@ -497,7 +498,7 @@ public:
     st_relaxed_sys_global(peerPtr->recv[connIndex].head, peerPtr->recv[connIndex].step);
     while (ld_volatile_global(peerPtr->recv[connIndex].tail) < peerPtr->recv[connIndex].step) {
       if (spins++ == NCCL_SPINS_BEFORE_CHECK_ABORT) {
-        if (*ncclShmem.comm.abortFlag) {
+        if (*ncclShmem.comm.abortFlag || *ncclShmem.comm.replicaRecoveryFlag) {
           ncclShmem.aborted = 1;
           break;
         }

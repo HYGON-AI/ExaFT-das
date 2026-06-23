@@ -22,30 +22,47 @@ def read_int(path: Path, default: int) -> int:
         return default
 
 
-def parse_survivors(raw: str | None, world_size: int, failed_rank: int) -> list[int]:
+def parse_rank_list(raw: str | None) -> list[int]:
+    if not raw:
+        return []
+    return sorted({int(item) for item in raw.split(",") if item.strip() != ""})
+
+
+def parse_survivors(raw: str | None, world_size: int, failed_ranks: list[int]) -> list[int]:
     if raw:
-        return [int(item) for item in raw.split(",") if item != ""]
-    return [rank for rank in range(world_size) if rank != failed_rank]
+        return parse_rank_list(raw)
+    failed = set(failed_ranks)
+    return [rank for rank in range(world_size) if rank not in failed]
 
 
-def publish_request(args) -> int:
+def next_generation(sync_dir: Path, requested: int | None) -> int:
+    if requested is not None:
+        return requested
+    return read_int(sync_dir / "generation", 0) + 1
+
+
+def publish_physical_request(args, failed_ranks: list[int]) -> int:
     sync_dir = Path(args.sync_dir)
     sync_dir.mkdir(parents=True, exist_ok=True)
+    if not failed_ranks:
+        raise SystemExit("physical request requires at least one failed rank")
+    for rank in failed_ranks:
+        if rank < 0 or rank >= args.world_size:
+            raise SystemExit(f"invalid failed rank {rank} for world size {args.world_size}")
 
-    if args.rank < 0 or args.rank >= args.world_size:
-        raise SystemExit(f"invalid failed rank {args.rank} for world size {args.world_size}")
-
-    generation = args.generation
-    if generation is None:
-        generation = read_int(sync_dir / "generation", 0) + 1
-    survivors = parse_survivors(args.survivors, args.world_size, args.rank)
-    if args.rank in survivors:
-        raise SystemExit(f"failed rank {args.rank} must not be in survivors={survivors}")
+    generation = next_generation(sync_dir, args.generation)
+    survivors = parse_survivors(args.survivors, args.world_size, failed_ranks)
+    overlap = sorted(set(failed_ranks) & set(survivors))
+    if overlap:
+        raise SystemExit(f"failed ranks {overlap} must not be in survivors={survivors}")
+    failed_rank = failed_ranks[0]
 
     request = {
         "schema": "ftccl.bypass.v1",
         "generation": generation,
-        "failed_rank": args.rank,
+        "failed_rank": failed_rank,
+        "failed_ranks": failed_ranks,
+        "mode": "hsdp" if len(failed_ranks) > 1 else "dp",
         "world_size": args.world_size,
         "survivors": survivors,
         "source": args.source,
@@ -56,22 +73,70 @@ def publish_request(args) -> int:
     }
 
     write_atomic(sync_dir / "bypass_request.json", json.dumps(request, indent=2, sort_keys=True) + "\n")
-    write_atomic(sync_dir / "failed_rank", f"{args.rank}\n")
+    write_atomic(sync_dir / "failed_rank", f"{failed_rank}\n")
+    write_atomic(sync_dir / "failed_ranks", ",".join(str(rank) for rank in failed_ranks) + "\n")
     write_atomic(sync_dir / "survivors", ",".join(str(rank) for rank in survivors) + "\n")
     write_atomic(sync_dir / "generation", f"{generation}\n")
     write_atomic(sync_dir / "trigger", "1\n")
     if args.mark_killed:
-        write_atomic(sync_dir / f"killed.{args.rank}", f"{args.rank}\n")
+        for rank in failed_ranks:
+            write_atomic(sync_dir / f"killed.{rank}", f"{rank}\n")
     if args.propagate_error:
         write_atomic(sync_dir / "propagate_error", "1\n")
 
     print(
         "FTCCL_BYPASS_REQUEST "
-        f"generation={generation} failed_rank={args.rank} survivors={survivors} "
+        f"generation={generation} failed_ranks={failed_ranks} survivors={survivors} "
         f"sync_dir={sync_dir} mark_killed={args.mark_killed}",
         flush=True,
     )
     return 0
+
+
+def publish_replica_request(args) -> int:
+    sync_dir = Path(args.sync_dir)
+    sync_dir.mkdir(parents=True, exist_ok=True)
+    if args.mark_killed:
+        raise SystemExit("--mark-killed cannot be used with unresolved --replica requests")
+    generation = next_generation(sync_dir, args.generation)
+    request = {
+        "schema": "ftccl.bypass.v1",
+        "generation": generation,
+        "mode": "hsdp",
+        "requested_replica": args.replica,
+        "closure_mode": args.closure_mode,
+        "closure_mode_explicit": args.closure_mode is not None,
+        "world_size": args.world_size,
+        "source": args.source,
+        "reason": args.reason,
+        "created_at_unix": time.time(),
+        "propagate_error_before_bypass": args.propagate_error,
+    }
+    for key in ("tp", "pp", "cp", "ep", "outer"):
+        value = getattr(args, key, None)
+        if value is not None:
+            request[key] = value
+    write_atomic(sync_dir / "bypass_request.json", json.dumps(request, indent=2, sort_keys=True) + "\n")
+    if args.propagate_error:
+        write_atomic(sync_dir / "propagate_error", "1\n")
+    print(
+        "FTCCL_HSDP_REPLICA_REQUEST_PENDING "
+        f"generation={generation} requested_replica={args.replica} "
+        f"closure_mode={args.closure_mode or 'default'} sync_dir={sync_dir}",
+        flush=True,
+    )
+    return 0
+
+
+def publish_request(args) -> int:
+    failed_ranks = parse_rank_list(args.failed_ranks)
+    if failed_ranks:
+        return publish_physical_request(args, failed_ranks)
+    if args.rank is not None:
+        return publish_physical_request(args, [args.rank])
+    if args.replica is not None:
+        return publish_replica_request(args)
+    raise SystemExit("request requires --rank, --failed-ranks, or --replica")
 
 
 def show_status(args) -> int:
@@ -80,6 +145,7 @@ def show_status(args) -> int:
         "bypass_request.json",
         "trigger",
         "failed_rank",
+        "failed_ranks",
         "survivors",
         "generation",
         "propagate_error",
@@ -118,6 +184,7 @@ def clear_request(args) -> int:
         "bypass_request.json",
         "trigger",
         "failed_rank",
+        "failed_ranks",
         "survivors",
         "generation",
         "propagate_error",
@@ -145,7 +212,7 @@ def clear_request(args) -> int:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Publish or inspect FTCCl bypass requests.")
+    parser = argparse.ArgumentParser(description="Publish or inspect FTCCL bypass requests.")
     parser.add_argument(
         "--sync-dir",
         default=os.environ.get("FTCCL_BYPASS_DIR", "/tmp/ftccl_bypass"),
@@ -154,16 +221,27 @@ def parse_args():
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     request = subparsers.add_parser("request", help="Publish a bypass request.")
-    request.add_argument("--rank", type=int, required=True, help="Parent DP rank to bypass.")
+    request.add_argument("--rank", type=int, help="Parent DP rank to bypass; preserved for DP compatibility.")
+    request.add_argument("--failed-ranks", help="Comma-separated parent ranks to bypass for HSDP physical tests.")
+    request.add_argument(
+        "--replica",
+        help="Logical HSDP replica id or random; Python middleware resolves it to physical ranks.",
+    )
+    request.add_argument("--closure-mode", choices=["strict", "expand"], help="HSDP replica closure mode; valid only when EP > 1.")
+    request.add_argument("--tp", type=int, default=1, help="Optional metadata for standalone inspection; Megatron args win in training.")
+    request.add_argument("--pp", type=int, default=1, help="Optional metadata for standalone inspection; Megatron args win in training.")
+    request.add_argument("--cp", type=int, default=1, help="Optional metadata for standalone inspection; Megatron args win in training.")
+    request.add_argument("--ep", type=int, default=1, help="Optional metadata for standalone inspection; Megatron args win in training.")
+    request.add_argument("--outer", type=int, default=1, help="Optional metadata for standalone inspection; Megatron args win in training.")
     request.add_argument("--world-size", type=int, default=int(os.environ.get("WORLD_SIZE", "8")))
     request.add_argument("--generation", type=int)
-    request.add_argument("--survivors", help="Comma-separated survivor parent ranks.")
+    request.add_argument("--survivors", help="Comma-separated survivor parent ranks for physical requests.")
     request.add_argument("--source", default="manual", choices=["manual", "supervisor", "detector"])
     request.add_argument("--reason", default="operator-request")
     request.add_argument(
         "--mark-killed",
         action="store_true",
-        help="Also publish killed.<rank>; use for passive detection after a rank is already dead.",
+        help="Also publish killed.<rank>; only valid after physical ranks are known.",
     )
     request.add_argument(
         "--propagate-error",
