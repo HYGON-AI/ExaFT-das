@@ -3,7 +3,10 @@ set -euo pipefail
 
 log_file="${1:-/tmp/ftccl_megatron_patch.log}"
 
-cd /home/ubuntu/sdr/Megatron-LM
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="${FTCCl_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
+source "${repo_root}/env.sh"
+cd "${MEGATRON_HOME}"
 
 TRAIN_ITERS="${TRAIN_ITERS:-3}" \
 EVAL_ITERS="${EVAL_ITERS:-0}" \

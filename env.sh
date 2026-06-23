@@ -1,17 +1,23 @@
 
-source /public/software/apps/anaconda3/2023.09/etc/profile.d/conda.sh
-conda activate ftccl
-export PATH="${CONDA_PREFIX}/bin:${PATH}"
+if [[ -f /public/software/apps/anaconda3/2023.09/etc/profile.d/conda.sh ]]; then
+  source /public/software/apps/anaconda3/2023.09/etc/profile.d/conda.sh
+  conda activate "${FTCCL_CONDA_ENV:-ftccl}"
+  export PATH="${CONDA_PREFIX}/bin:${PATH}"
+fi
 export PYTHONNOUSERSITE=1
 unset PYTHONPATH
 hash -r
-module load compiler/cmake/3.24.1
-module load compiler/dtk/26.04
-module load mpi/hpcx/2.18.0/gcc-8.5.0/shca
-module load app/rccl/shca_rdma_plugins/v8
+if command -v module >/dev/null 2>&1; then
+  module load compiler/cmake/3.24.1 || true
+  module load compiler/dtk/26.04 || true
+  module load mpi/hpcx/2.18.0/gcc-8.5.0/shca || true
+  module load app/rccl/shca_rdma_plugins/v8 || true
+fi
 
 
-export FTCCl_ROOT=/public/home/scnethpc26107/sdr/ftccl-lxc
+export FTCCl_ROOT="${FTCCl_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+export FTCCL_ROOT="${FTCCL_ROOT:-${FTCCl_ROOT}}"
+export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCl_ROOT}/Megatron-LM}"
 export FTCCl_RCCL_HOME=${FTCCl_ROOT}/custom-rccl-dtk-26.04/build_lxc
 export FTCCl_RCCL_INCLUDE=${FTCCl_RCCL_HOME}/include
 export FTCCl_RCCL_LIB=${FTCCl_RCCL_HOME}
@@ -19,7 +25,7 @@ export LD_LIBRARY_PATH=${FTCCl_RCCL_LIB}:${LD_LIBRARY_PATH:-}
 
 export FTCCL_FCCL_LIBRARY=${FTCCl_RCCL_HOME}/librccl.so
 export FTCCL_MIDWARE_LIBRARY=${FTCCl_ROOT}/ftccl_midware_dcu/build_lxc_hip/libftccl_midware.so
-export FTCCL_TEST_PYTHON=${FTCCL_TEST_PYTHON:-/public/home/scnethpc26107/.conda/envs/scee_1/bin/python}
+export FTCCL_TEST_PYTHON="${FTCCL_TEST_PYTHON:-${PYTHON:-python3}}"
 
 export PYTHONWARNINGS=ignore
 export GLOG_minloglevel=3

@@ -393,7 +393,7 @@ def make_worker_script(command: list[str], base_env: dict[str, str], sync_dir: P
         "if [[ \"${FTCCL_HSDP_DISABLE_MIDDLEWARE:-0}\" == \"1\" ]]; then",
         "  unset LD_PRELOAD",
         "  export FTCCL_PATCH_ENABLE=0",
-        "  export PYTHONPATH=${MEGATRON_HOME:-/public/home/scnethpc26107/sdr/Megatron-LM}",
+        "  export PYTHONPATH=${MEGATRON_HOME}",
         "fi",
     ])
     lines.extend([
@@ -503,7 +503,7 @@ def main() -> int:
     rng = random.SystemRandom()
     midware_dir = Path(__file__).resolve().parents[1]
     project_root = midware_dir.parent
-    megatron_home = Path(os.environ.get("MEGATRON_HOME", str(project_root.parent / "Megatron-LM")))
+    megatron_home = Path(os.environ.get("MEGATRON_HOME", str(project_root / "Megatron-LM")))
     default_rccl = project_root / "custom-rccl-dtk-26.04" / "build_lxc" / "librccl.so"
     fccl_library = Path(os.environ.get("FTCCL_FCCL_LIBRARY", str(default_rccl)))
     middleware_library = Path(os.environ.get("FTCCL_MIDWARE_LIBRARY", str(midware_dir / "build_lxc_hip" / "libftccl_midware.so")))

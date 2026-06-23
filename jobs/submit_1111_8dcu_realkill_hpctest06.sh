@@ -7,12 +7,14 @@
 #SBATCH --mem=470G
 #SBATCH -t 02:00:00
 #SBATCH -J ftccl_lxc8_realkill
-#SBATCH -o /public/home/scnethpc26107/sdr/ftccl-lxc/runs/jobs/%x_%j.out
-#SBATCH -e /public/home/scnethpc26107/sdr/ftccl-lxc/runs/jobs/%x_%j.err
+#SBATCH -o runs/jobs/%x_%j.out
+#SBATCH -e runs/jobs/%x_%j.err
 
 set -euo pipefail
-source /public/home/scnethpc26107/sdr/ftccl-lxc/env.sh
-cd /public/home/scnethpc26107/sdr/ftccl-lxc
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FTCCl_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+source "${FTCCl_ROOT}/env.sh"
+cd "${FTCCl_ROOT}"
 
 JOB_DIR="runs/jobs/${SLURM_JOB_ID}_megatron_hsdp_multinode"
 mkdir -p "${JOB_DIR}"

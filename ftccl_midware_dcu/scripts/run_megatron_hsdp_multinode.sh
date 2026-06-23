@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo_root="/public/home/scnethpc26107/sdr/ftccl-lxc"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="${FTCCl_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
 source "${repo_root}/env.sh"
 
 if [[ -z "${SLURM_JOB_ID:-}" || -z "${SLURM_JOB_NODELIST:-}" ]]; then
@@ -62,7 +63,7 @@ mkdir -p "${sync_dir}" "${log_dir}"
 
 export FTCCL_FCCL_LIBRARY="${FTCCL_FCCL_LIBRARY:-${FTCCl_RCCL_HOME}/librccl.so}"
 export FTCCL_MIDWARE_LIBRARY="${FTCCL_MIDWARE_LIBRARY:-${midware_dir}/build_lxc_hip/libftccl_midware.so}"
-export MEGATRON_HOME="${MEGATRON_HOME:-/public/home/scnethpc26107/sdr/Megatron-LM}"
+export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCl_ROOT}/Megatron-LM}"
 
 echo "FTCCL_MEGATRON_HSDP_MULTINODE job=${SLURM_JOB_ID} nodes=${SLURM_JOB_NODELIST} world=${world_size} instances=${instances} hostfile=${hostfile} run=${run_id}"
 cat "${hostfile}"

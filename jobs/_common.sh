@@ -12,7 +12,7 @@ fi
 source "${FTCCL_ROOT}/env.sh"
 
 export FTCCL_HOME="${FTCCl_RCCL_HOME}"
-export MEGATRON_HOME="${MEGATRON_HOME:-/public/home/scnethpc26107/sdr/Megatron-LM}"
+export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCl_ROOT}/Megatron-LM}"
 
 FTCCL_BUILD_DIR="${FTCCL_BUILD_DIR:-${FTCCL_MIDWARE_DIR}/build_lxc_hip}"
 FTCCL_RUN_ROOT="${FTCCL_RUN_ROOT:-${FTCCL_ROOT}/runs/jobs/${SLURM_JOB_ID}}"

@@ -46,7 +46,8 @@ def parse_args():
 
 def main() -> int:
     args = parse_args()
-    repo = Path("/home/ubuntu/sdr/Megatron-LM")
+    project_root = Path(__file__).resolve().parents[2]
+    repo = Path(os.environ.get("MEGATRON_HOME", str(project_root / "Megatron-LM")))
     train_script = repo / "examples/llama/train_llama3.2_1b.sh"
     ctl_script = Path(__file__).resolve().parent / "ftccl_bypassctl.py"
     sync_dir = Path(args.sync_dir)
