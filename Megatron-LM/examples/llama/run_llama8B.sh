@@ -1,0 +1,131 @@
+for para in $*
+do
+    if [[ $para == --profiling* ]];then
+        profiling=${para#*=}
+    fi
+done
+
+CURRENT_DIR=$( cd "$( dirname "$0" )" && pwd )
+MEGATRON_PATH=$( dirname $( dirname ${CURRENT_DIR}))
+
+hostfile_input=${1}
+node_num=${2}
+
+if [[ -z "${hostfile_input}" || -z "${node_num}" ]]; then
+    echo "Usage: bash run_llama8B.sh <hostfile> <node_num> [--profiling=none|torch|hip]"
+    exit 1
+fi
+
+if [[ ! -f "${hostfile_input}" ]]; then
+    echo "Hostfile not found: ${hostfile_input}"
+    exit 1
+fi
+
+profiling=${profiling:-none}
+HOSTFILE="${CURRENT_DIR}/hostfile_slots"
+rm -f ${HOSTFILE}
+awk -v n="${node_num}" '
+    NF && $1 !~ /^#/ {
+        line=$0
+        if (line !~ /(^|[[:space:]])slots=[0-9]+/) {
+            line=line " slots=8"
+        }
+        print line
+        count++
+        if (count >= n) {
+            exit
+        }
+    }
+' "${hostfile_input}" > "${HOSTFILE}"
+
+HOSTS=$(awk 'NF && $1 !~ /^#/ {count++} END {print count+0}' "${HOSTFILE}")
+if [[ "${HOSTS}" -ne "${node_num}" ]]; then
+    echo "Hostfile ${hostfile_input} only provides ${HOSTS} usable hosts, expected ${node_num}"
+    exit 1
+fi
+
+SLOTS_PER_NODE=$(awk '
+    NF && $1 !~ /^#/ {
+        slot=0
+        for (i=1; i<=NF; i++) {
+            if ($i ~ /^slots=/) {
+                split($i, a, "=")
+                slot=a[2]
+            }
+        }
+        if (slot <= 0) {
+            slot=8
+        }
+        if (NR == 1) {
+            first=slot
+        } else if (slot != first) {
+            mismatch=1
+        }
+    }
+    END {
+        if (mismatch) {
+            exit 2
+        }
+        print first+0
+    }
+' "${HOSTFILE}")
+if [[ $? -ne 0 || "${SLOTS_PER_NODE}" -le 0 ]]; then
+    echo "All hostfile entries must have the same positive slots value for ppr mapping"
+    exit 1
+fi
+
+GPUS=$(awk '
+    NF && $1 !~ /^#/ {
+        slot=0
+        for (i=1; i<=NF; i++) {
+            if ($i ~ /^slots=/) {
+                split($i, a, "=")
+                slot=a[2]
+            }
+        }
+        if (slot <= 0) {
+            slot=8
+        }
+        total += slot
+    }
+    END {print total+0}
+' "${HOSTFILE}")
+HOST="$(awk 'NF && $1 !~ /^#/ {print $1; exit}' "${HOSTFILE}")"
+PORT="25900"
+
+DATA_PATH="/public/home/scnethpc26107/sdr/requirements/wikitext_llama3_text_document"
+TOKENIZER_MODEL_PATH="/public/home/scnethpc26107/sdr/requirements/llama3.1-8B"
+CHECKPOINT_PATH="./ckpt"
+NCCL_ENV=/public/home/scnethpc26107/sdr/env.sh                           # Please adjust the variables based on the actual NET being used
+LAUNCH_WITH_BINDING=/public/home/scnethpc26107/sdr/Megatron-LM/examples/llama/launch_with_binding.sh # Please adjust the variables based on the actual NET being used
+
+# Runs Llama 405B model
+eval "$($(command -v conda) shell.bash hook)"
+source ${NCCL_ENV}
+export PATH=/public/home/scnethpc26107/.conda/envs/ftccl/bin:${PATH}
+export LD_LIBRARY_PATH=/public/software/compiler/dtk-26.04/dcc/gcvm/lib:${LD_LIBRARY_PATH:-}
+export TORCHDYNAMO_DISABLE=1
+which python
+echo "LLAMA8B_WIKITEXT_RUN hostfile=${HOSTFILE} hosts=${HOSTS} slots_per_node=${SLOTS_PER_NODE} np=${GPUS} map_by=ppr:${SLOTS_PER_NODE}:node precision=bf16 data=${DATA_PATH} tokenizer=${TOKENIZER_MODEL_PATH}"
+mpirun -np ${GPUS}  --hostfile ${HOSTFILE} \
+                    --allow-run-as-root \
+                    --map-by ppr:${SLOTS_PER_NODE}:node \
+                    --bind-to none \
+                    --nooversubscribe \
+                    --mca plm_rsh_no_tree_spawn 1 \
+                    bash -c "
+                    eval \"\$($(command -v conda) shell.bash hook)\" && \
+                    source ${NCCL_ENV} && \
+                    export PATH=/public/home/scnethpc26107/.conda/envs/ftccl/bin:\${PATH} && \
+                    export LD_LIBRARY_PATH=/public/software/compiler/dtk-26.04/dcc/gcvm/lib:\${LD_LIBRARY_PATH:-} && \
+                    export TORCHDYNAMO_DISABLE=1 && \
+                    ./train_llama8B.sh \
+                    ${HOST} \
+                    ${PORT} \
+                    --data_path=$DATA_PATH \
+                    --tokenizer_path=$TOKENIZER_MODEL_PATH \
+                    --checkpoint_path=$CHECKPOINT_PATH \
+                    --launch_with_binding=${LAUNCH_WITH_BINDING} \
+                    --profiling=$profiling" > log-$((${GPUS} / 8))nodes-`date +%F-%H%M`.log 2>&1
+
+wait
