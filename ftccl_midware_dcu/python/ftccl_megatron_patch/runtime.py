@@ -886,10 +886,10 @@ class HsdpRecoveryManager:
         )
 
     def prepare_pending_request(self) -> state.ForwardRecoveryPlan | None:
-        if not self.recovery_enabled:
-            return None
         if self.pending_plan is not None:
             return self.pending_plan
+        if not self.recovery_enabled:
+            return None
 
         participants = self._control_ranks(tuple(range(self.args.world_size)))
 
@@ -986,13 +986,14 @@ class HsdpRecoveryManager:
         model,
         optimizer,
         opt_param_scheduler,
+        force: bool = False,
     ):
         import torch
         import torch.distributed as dist
         from megatron.core import parallel_state
 
         plan = self.prepare_pending_request()
-        if plan is None or not state.marker_exists("trigger"):
+        if plan is None or (not force and not state.marker_exists("trigger")):
             return None
         self.recovery_enabled = False
         current_rank = int(self.args.rank)
@@ -1335,17 +1336,18 @@ def _train_with_hsdp_recovery(
         opt_param_scheduler=current_scheduler,
     )
 
-    def maybe_recover(recovery_state) -> None:
+    def maybe_recover(recovery_state, *, force: bool = False) -> None:
         nonlocal current_model, current_optimizer, current_scheduler
         nonlocal current_train_iter, current_valid_iter, current_flops, last_state
 
-        if not manager.has_triggered_request():
+        if not force and not manager.has_triggered_request():
             return
         result = manager.recover(
             recovery_state=recovery_state,
             model=current_model,
             optimizer=current_optimizer,
             opt_param_scheduler=current_scheduler,
+            force=force,
         )
         if result is False:
             manager.signal_finished()
@@ -1389,15 +1391,21 @@ def _train_with_hsdp_recovery(
                 forward_backward_func,
                 iteration=iteration,
             )
-        except Exception as exc:
-            if not state.is_recoverable_comm_error(exc):
+        except BaseException as exc:
+            recoverable = state.is_recoverable_comm_error(exc)
+            triggered = manager.has_triggered_request()
+            force_recover = recoverable and manager.pending_plan is not None
+            if not triggered and not force_recover:
                 raise
-            if not manager.has_triggered_request():
-                raise
-            state.log(
-                f"recoverable collective error at iteration={iteration}: {exc!r}"
-            )
-            maybe_recover(last_state)
+            if not recoverable:
+                state.log(
+                    f"post-trigger train_step exception at iteration={iteration}: {exc!r}"
+                )
+            else:
+                state.log(
+                    f"recoverable collective error at iteration={iteration}: {exc!r}"
+                )
+            maybe_recover(last_state, force=force_recover)
             raise
         maybe_recover(last_state)
         return output
@@ -1489,14 +1497,18 @@ def _train_with_hsdp_recovery(
             prepare_train_loop_restart()
         except _InactiveHsdpTraining:
             return args.iteration, current_flops
-        except Exception as exc:
-            if not state.is_recoverable_comm_error(exc):
+        except BaseException as exc:
+            recoverable = state.is_recoverable_comm_error(exc)
+            triggered = manager.has_triggered_request()
+            force_recover = recoverable and manager.pending_plan is not None
+            if not triggered and not force_recover:
                 raise
-            if not manager.has_triggered_request():
-                raise
-            state.log(f"recoverable train-loop communication error: {exc!r}")
+            if not recoverable:
+                state.log(f"post-trigger train-loop exception: {exc!r}")
+            else:
+                state.log(f"recoverable train-loop communication error: {exc!r}")
             try:
-                maybe_recover(last_state)
+                maybe_recover(last_state, force=force_recover)
             except _RestartHsdpTraining:
                 prepare_train_loop_restart()
                 continue

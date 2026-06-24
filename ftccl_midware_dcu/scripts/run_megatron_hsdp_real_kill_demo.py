@@ -293,9 +293,16 @@ def wait_for_marker(path: Path, procs, timeout_seconds: int) -> None:
     while time.monotonic() < deadline:
         if path.exists():
             return
-        failed = {rank: proc.poll() for rank, proc in procs.items() if proc.poll() is not None}
+        statuses = {rank: proc.poll() for rank, proc in procs.items()}
+        failed = {
+            rank: status
+            for rank, status in statuses.items()
+            if status is not None and status != 0
+        }
         if failed:
             raise RuntimeError(f"training exited before {path}: {failed}")
+        if statuses and all(status == 0 for status in statuses.values()):
+            raise RuntimeError(f"training completed before {path}")
         time.sleep(0.1)
     raise TimeoutError(f"timeout waiting for {path}")
 
@@ -311,10 +318,30 @@ def kill_replica_and_publish(plan: CanonicalPlan, procs, sync_dir: Path, *, time
         raise RuntimeError(f"victims exited before requested SIGKILL: {exited}")
 
     kill_started_at = time.monotonic()
+    kill_errors = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(victims)) as executor:
-        futures = [executor.submit(proc.kill_group) for proc in victims.values()]
+        futures = {
+            executor.submit(proc.kill_group): rank
+            for rank, proc in victims.items()
+        }
         for future in concurrent.futures.as_completed(futures):
-            future.result()
+            rank = futures[future]
+            try:
+                future.result()
+            except Exception as exc:
+                kill_errors[rank] = str(exc)
+    if kill_errors:
+        details = {
+            rank: {
+                "error": error,
+                "host": victims[rank].host,
+                "pid": victims[rank].pid,
+                "pgid": victims[rank].pgid,
+                "status": victims[rank].poll(),
+            }
+            for rank, error in kill_errors.items()
+        }
+        raise RuntimeError(f"failed to SIGKILL requested victim ranks: {details}")
 
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:

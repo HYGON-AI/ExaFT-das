@@ -1217,6 +1217,8 @@ def _copy_state_value_into_target(key, saved_value, target_value) -> None:
 
     target_local = _dtensor_local_tensor(target_value)
     if target_local is not None:
+        if target_local.numel() == 0:
+            return
         saved_local = _dtensor_local_tensor(saved_value)
         if saved_local is None:
             if tuple(getattr(saved_value, "shape", ())) == tuple(getattr(target_value, "shape", ())) and tuple(saved_value.shape) != tuple(target_local.shape):
