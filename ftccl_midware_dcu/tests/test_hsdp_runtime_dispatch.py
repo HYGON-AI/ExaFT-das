@@ -30,6 +30,9 @@ class MemoryStore:
         self.values[key] = str(value).encode()
         return value
 
+    def check(self, keys):
+        return all(key in self.values for key in keys)
+
 
 class RecoveryModeTest(unittest.TestCase):
     def test_dp_is_the_compatible_default(self):
@@ -273,8 +276,12 @@ class ControlPlaneTest(unittest.TestCase):
             num_distributed_optimizer_instances=4,
         )
 
+        self.assertIsNone(control.pending_plan_generation(0))
+
         control.publish_plan(plan)
 
+        self.assertEqual(control.pending_plan_generation(0), 1)
+        self.assertIsNone(control.pending_plan_generation(1))
         self.assertEqual(control.wait_plan(1), plan)
 
     def test_single_survivor_barrier_releases_without_polling(self):
@@ -363,6 +370,26 @@ class FcclBypassDispatchTest(unittest.TestCase):
 
         self.assertIsNone(manager.prepare_pending_request())
         manager._request.assert_not_called()
+
+    def test_nonzero_rank_uses_rank0_published_request_poll_result(self):
+        manager = object.__new__(runtime.HsdpRecoveryManager)
+        manager.recovery_enabled = True
+        manager.pending_plan = None
+        manager.generation = 0
+        manager.request_poll_index = 0
+        manager.args = SimpleNamespace(rank=1, world_size=16)
+        manager.current_to_original = tuple(range(16))
+        manager.control_plane = mock.Mock()
+        manager.control_plane.wait_request_poll.return_value = None
+        manager._request = mock.Mock()
+
+        self.assertIsNone(manager.prepare_pending_request())
+
+        manager._request.assert_not_called()
+        manager.control_plane.publish_request_poll.assert_not_called()
+        manager.control_plane.wait_request_poll.assert_called_once_with(0, 0)
+        manager.control_plane.pending_plan_generation.assert_not_called()
+        self.assertEqual(manager.request_poll_index, 1)
 
     def test_three_complete_iterations_enable_recovery_after_all_ranks_are_ready(self):
         manager = object.__new__(runtime.HsdpRecoveryManager)
@@ -685,6 +712,18 @@ class FcclBypassDispatchTest(unittest.TestCase):
 
         manager.bypass_thread.join.assert_not_called()
 
+    def test_recovery_model_parallel_cleanup_resets_global_memory_buffer(self):
+        fake_parallel_state = SimpleNamespace(
+            PARALLEL_GROUP_RANKS_MAP={},
+            _GROUP_MAP={},
+            _COMM_LOGS={},
+            _GLOBAL_MEMORY_BUFFER=object(),
+        )
+
+        runtime._destroy_model_parallel_for_recovery(fake_parallel_state)
+
+        self.assertIsNone(fake_parallel_state._GLOBAL_MEMORY_BUFFER)
+
     def test_recover_bypasses_before_synchronize_and_process_group_teardown(self):
         plan = state.build_forward_recovery_plan(
             generation=1,
@@ -718,11 +757,22 @@ class FcclBypassDispatchTest(unittest.TestCase):
                 "torch.cuda.synchronize",
                 side_effect=lambda: order.append("synchronize"),
             ),
-            mock.patch(
-                "megatron.core.parallel_state.destroy_model_parallel",
-                side_effect=lambda: order.append("destroy_model_parallel"),
+            mock.patch.object(
+                runtime,
+                "_destroy_model_parallel_for_recovery",
+                side_effect=lambda *_args: order.append("clear_model_parallel"),
             ),
-            mock.patch("torch.distributed.is_initialized", return_value=False),
+            mock.patch("torch.distributed.is_initialized", return_value=True),
+            mock.patch(
+                "torch.distributed.distributed_c10d._abort_process_group",
+                side_effect=lambda: order.append("abort_process_groups"),
+            ),
+            mock.patch(
+                "torch.distributed.destroy_process_group",
+                side_effect=AssertionError(
+                    "failure recovery must abort, not gracefully destroy, process groups"
+                ),
+            ),
             mock.patch.object(runtime, "_clear_device_mesh_cache"),
         ):
             with self.assertRaisesRegex(RuntimeError, "barrier stop"):
@@ -734,8 +784,14 @@ class FcclBypassDispatchTest(unittest.TestCase):
                 )
 
         self.assertEqual(
-            order[:4],
-            ["acknowledge", "bypass", "synchronize", "destroy_model_parallel"],
+            order[:5],
+            [
+                "acknowledge",
+                "bypass",
+                "synchronize",
+                "clear_model_parallel",
+                "abort_process_groups",
+            ],
         )
 
     def test_acknowledgement_failure_stops_before_bypass(self):

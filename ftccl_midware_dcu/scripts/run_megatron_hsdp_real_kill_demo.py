@@ -67,9 +67,17 @@ class RankHandle:
         if self.proc is not None:
             os.killpg(os.getpgid(self.proc.pid), signal.SIGKILL)
             return
-        if not self.host or self.pgid is None:
-            raise RuntimeError(f"rank {self.rank} is missing remote host/pgid")
-        subprocess.run(["ssh", self.host, f"kill -9 -{self.pgid}"], check=True)
+        if not self.host or self.pid is None or self.pgid is None:
+            raise RuntimeError(f"rank {self.rank} is missing remote host/pid/pgid")
+        remote = (
+            f"if kill -0 {self.pid} 2>/dev/null; then "
+            f"kill -9 {self.pid}; "
+            "else "
+            f"echo 'rank {self.rank} target already exited: pid={self.pid} pgid={self.pgid}' >&2; "
+            "exit 3; "
+            "fi"
+        )
+        subprocess.run(["ssh", self.host, remote], check=True)
 
 
 def read_canonical_plan(request: dict, expected_generation: int) -> CanonicalPlan:
@@ -337,12 +345,16 @@ def prepend_path(value: str, existing: str | None) -> str:
 def wait_for_remote_rank_handles(sync_dir: Path, world_size: int, launcher_proc: subprocess.Popen, timeout_seconds: int) -> dict[int, RankHandle]:
     deadline = time.monotonic() + timeout_seconds
     handles: dict[int, RankHandle] = {}
-    while time.monotonic() < deadline:
-        for rank in range(world_size):
-            if rank in handles:
+
+    def collect_handles() -> None:
+        # Directory scans avoid stale negative dentry cache on multi-node NFS
+        # when remote workers create their rank_process files.
+        for path in sync_dir.glob("rank_process.*.json"):
+            try:
+                rank = int(path.name.split(".")[1])
+            except (IndexError, ValueError):
                 continue
-            path = sync_dir / f"rank_process.{rank}.json"
-            if not path.exists():
+            if rank < 0 or rank >= world_size or rank in handles:
                 continue
             data = json.loads(path.read_text())
             handles[rank] = RankHandle(
@@ -352,9 +364,17 @@ def wait_for_remote_rank_handles(sync_dir: Path, world_size: int, launcher_proc:
                 pgid=int(data["pgid"]),
                 exit_path=sync_dir / f"rank_exit.{rank}",
             )
+
+    while time.monotonic() < deadline:
+        collect_handles()
         if len(handles) == world_size:
             return handles
         if launcher_proc.poll() is not None:
+            # Remote workers can finish and flush their process files between the last
+            # poll and mpirun exit. Do one final scan before declaring launch failure.
+            collect_handles()
+            if len(handles) == world_size:
+                return handles
             raise RuntimeError(f"mpirun exited before all rank process files were written: got {sorted(handles)} of {world_size}")
         time.sleep(0.1)
     raise TimeoutError(f"timeout waiting for rank process files: got {sorted(handles)} of {world_size}")

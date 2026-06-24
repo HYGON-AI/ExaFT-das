@@ -608,32 +608,20 @@ def _shutdown_hsdp_distributed_runtime() -> None:
 
 
 def _destroy_model_parallel_for_recovery(parallel_state) -> None:
-    import torch.distributed as dist
-
-    destroyed = set()
-
     def clear_module(module) -> None:
-        pg_list = getattr(module, "_global_process_group_list", None) or ()
-        pg_map = getattr(getattr(dist, "distributed_c10d", None), "_world", None)
-        pg_map = getattr(pg_map, "pg_map", {}) if pg_map is not None else {}
-        for pg in list(pg_list):
-            if pg is None or id(pg) in destroyed:
-                continue
-            if pg_map and pg_map.get(pg, None) is None:
-                continue
-            try:
-                dist.destroy_process_group(pg)
-                destroyed.add(id(pg))
-            except Exception:
-                pass
-
-        destroy = getattr(module, "destroy_model_parallel", None)
-        if callable(destroy):
-            destroy()
+        # Do not destroy Megatron subgroups one by one during failure recovery.
+        # Some groups may still reference failed ranks, and c10d subgroup teardown
+        # can block there. The default PG is torn down after these registries are
+        # cleared, then all model-parallel groups are rebuilt from scratch.
+        # Avoid destroy_model_parallel() in recovery: it can touch c10d groups
+        # that still include failed ranks. Clearing state below is sufficient
+        # because initialize_model_parallel rebuilds all groups from scratch.
         for registry_name in ("PARALLEL_GROUP_RANKS_MAP", "_GROUP_MAP", "_COMM_LOGS"):
             registry = getattr(module, registry_name, None)
             if hasattr(registry, "clear"):
                 registry.clear()
+        if hasattr(module, "_GLOBAL_MEMORY_BUFFER"):
+            module._GLOBAL_MEMORY_BUFFER = None
         for name in dir(module):
             if name in {
                 "PARALLEL_GROUP_RANKS_MAP",
@@ -824,6 +812,7 @@ class HsdpRecoveryManager:
         self.pending_plan = None
         self.recovery_enabled = False
         self.finished_generations = []
+        self.request_poll_index = 0
         self.original_rank = int(args.rank)
         self.original_world_size = int(args.world_size)
         self.current_to_original = tuple(range(args.world_size))
@@ -899,39 +888,51 @@ class HsdpRecoveryManager:
     def prepare_pending_request(self) -> state.ForwardRecoveryPlan | None:
         if not self.recovery_enabled:
             return None
-        request = self._request()
-        if request is None:
-            return self.pending_plan
-        generation = int(request["generation"])
-        if self.pending_plan is not None and self.pending_plan.generation == generation:
+        if self.pending_plan is not None:
             return self.pending_plan
 
+        participants = self._control_ranks(tuple(range(self.args.world_size)))
+
+        request = None
         if self.args.rank == 0:
-            state.log(f"preparing HSDP canonical plan generation={generation}")
-            failed_ranks = state.ensure_hsdp_request_plan(
-                self.args,
-                current_to_original=self.current_to_original,
-            )
-            if not failed_ranks:
-                raise RuntimeError("logical HSDP request did not produce failed ranks")
-            plan = state.build_forward_recovery_plan(
-                generation=generation,
-                world_size=self.args.world_size,
-                failed_ranks=failed_ranks,
-                tensor_model_parallel_size=self.args.tensor_model_parallel_size,
-                pipeline_model_parallel_size=self.args.pipeline_model_parallel_size,
-                context_parallel_size=self.args.context_parallel_size,
-                expert_model_parallel_size=self.args.expert_model_parallel_size,
-                expert_tensor_parallel_size=getattr(
-                    self.args, "expert_tensor_parallel_size", None
-                ),
-                num_distributed_optimizer_instances=(
-                    self.args.num_distributed_optimizer_instances
-                ),
-                use_tp_pp_dp_mapping=self.args.use_tp_pp_dp_mapping,
-            )
-            self.control_plane.publish_plan(plan)
-            state.log(f"published HSDP canonical plan generation={generation}")
+            request = self._request()
+            if request is not None:
+                generation = int(request["generation"])
+                state.log(f"preparing HSDP canonical plan generation={generation}")
+                failed_ranks = state.ensure_hsdp_request_plan(
+                    self.args,
+                    current_to_original=self.current_to_original,
+                )
+                if not failed_ranks:
+                    raise RuntimeError("logical HSDP request did not produce failed ranks")
+                plan = state.build_forward_recovery_plan(
+                    generation=generation,
+                    world_size=self.args.world_size,
+                    failed_ranks=failed_ranks,
+                    tensor_model_parallel_size=self.args.tensor_model_parallel_size,
+                    pipeline_model_parallel_size=self.args.pipeline_model_parallel_size,
+                    context_parallel_size=self.args.context_parallel_size,
+                    expert_model_parallel_size=self.args.expert_model_parallel_size,
+                    expert_tensor_parallel_size=getattr(
+                        self.args, "expert_tensor_parallel_size", None
+                    ),
+                    num_distributed_optimizer_instances=(
+                        self.args.num_distributed_optimizer_instances
+                    ),
+                    use_tp_pp_dp_mapping=self.args.use_tp_pp_dp_mapping,
+                )
+                self.control_plane.publish_plan(plan)
+                state.log(f"published HSDP canonical plan generation={generation}")
+
+        if self.args.rank == 0:
+            generation = self.control_plane.pending_plan_generation(self.generation)
+            self.control_plane.publish_request_poll(self.request_poll_index, generation)
+        generation = self.control_plane.wait_request_poll(
+            self.request_poll_index, self.generation
+        )
+        self.request_poll_index += 1
+        if generation is None:
+            return None
 
         plan = self.control_plane.wait_plan(generation)
         state.log(f"received HSDP canonical plan generation={generation}")
@@ -1011,12 +1012,14 @@ class HsdpRecoveryManager:
         state.log(f"HSDP generation={plan.generation} cuda synchronize begin")
         torch.cuda.synchronize()
         state.log(f"HSDP generation={plan.generation} cuda synchronize done")
-        state.log(f"HSDP generation={plan.generation} destroy process groups begin")
+        state.log(f"HSDP generation={plan.generation} abort process groups begin")
         _destroy_model_parallel_for_recovery(parallel_state)
         if dist.is_initialized():
-            dist.destroy_process_group()
+            from torch.distributed.distributed_c10d import _abort_process_group
+
+            _abort_process_group()
         _clear_device_mesh_cache()
-        state.log(f"HSDP generation={plan.generation} destroy process groups done")
+        state.log(f"HSDP generation={plan.generation} abort process groups done")
         self.control_plane.barrier(
             f"hsdp_recovery/{plan.generation}/destroyed_pg",
             active_control_ranks,

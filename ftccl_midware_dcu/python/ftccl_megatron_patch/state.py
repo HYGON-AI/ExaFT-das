@@ -642,6 +642,23 @@ class HsdpControlPlane:
 
     def publish_plan(self, plan: ForwardRecoveryPlan) -> None:
         self.store.set(self._plan_key(plan.generation), json.dumps(plan.to_dict()))
+        self.store.set("hsdp_recovery/latest_plan_generation", str(plan.generation))
+
+    def pending_plan_generation(self, current_generation: int) -> int | None:
+        key = "hsdp_recovery/latest_plan_generation"
+        if not self.store.check([key]):
+            return None
+        generation = int(self.store.get(key).decode("utf-8"))
+        return generation if generation > int(current_generation) else None
+
+    def publish_request_poll(self, poll_index: int, generation: int | None) -> None:
+        value = 0 if generation is None else int(generation)
+        self.store.set(f"hsdp_recovery/request_poll/{int(poll_index)}", str(value))
+
+    def wait_request_poll(self, poll_index: int, current_generation: int) -> int | None:
+        key = f"hsdp_recovery/request_poll/{int(poll_index)}"
+        generation = int(self.store.get(key).decode("utf-8"))
+        return generation if generation > int(current_generation) else None
 
     def wait_plan(self, generation: int) -> ForwardRecoveryPlan:
         payload = self.store.get(self._plan_key(generation)).decode("utf-8")
@@ -1159,6 +1176,100 @@ def _retarget_full_tensor_to_uneven_dtensor(value, target, target_local, DTensor
         return None
 
 
+def _dtensor_local_tensor(value):
+    local = getattr(value, "_local_tensor", None)
+    if local is not None:
+        return local
+    to_local = getattr(value, "to_local", None)
+    return to_local() if callable(to_local) else None
+
+
+def _copy_state_value_into_target(key, saved_value, target_value) -> None:
+    import torch
+
+    if key.endswith("._extra_state") and not torch.is_tensor(target_value) and _dtensor_local_tensor(target_value) is None:
+        return
+
+    if key.endswith("linear_fc1.layer_norm_weight"):
+        saved_local_probe = _dtensor_local_tensor(saved_value)
+        target_probe = target_value
+        target_data_probe = getattr(target_value, "data", None)
+        if target_data_probe is not None and callable(getattr(target_data_probe, "to_local", None)):
+            target_probe = target_data_probe
+        target_local_probe = _dtensor_local_tensor(target_probe)
+        log(
+            "restore model key probe "
+            f"{key} saved={type(saved_value).__module__}.{type(saved_value).__name__} "
+            f"saved_shape={tuple(getattr(saved_value, 'shape', ())) if hasattr(saved_value, 'shape') else None} "
+            f"saved_device={getattr(saved_value, 'device', None)} "
+            f"saved_local_shape={tuple(getattr(saved_local_probe, 'shape', ())) if saved_local_probe is not None else None} "
+            f"saved_local_device={getattr(saved_local_probe, 'device', None) if saved_local_probe is not None else None} "
+            f"target={type(target_value).__module__}.{type(target_value).__name__} "
+            f"target_shape={tuple(getattr(target_value, 'shape', ())) if hasattr(target_value, 'shape') else None} "
+            f"target_device={getattr(target_value, 'device', None)} "
+            f"target_local_shape={tuple(getattr(target_local_probe, 'shape', ())) if target_local_probe is not None else None} "
+            f"target_local_device={getattr(target_local_probe, 'device', None) if target_local_probe is not None else None}"
+        )
+
+    target_data = getattr(target_value, "data", None)
+    if target_data is not None and callable(getattr(target_data, "to_local", None)):
+        target_value = target_data
+
+    target_local = _dtensor_local_tensor(target_value)
+    if target_local is not None:
+        saved_local = _dtensor_local_tensor(saved_value)
+        if saved_local is None:
+            if tuple(getattr(saved_value, "shape", ())) == tuple(getattr(target_value, "shape", ())) and tuple(saved_value.shape) != tuple(target_local.shape):
+                try:
+                    from torch.distributed.tensor import DTensor
+
+                    retargeted = _retarget_full_tensor_to_uneven_dtensor(
+                        saved_value,
+                        target_value,
+                        target_local,
+                        DTensor,
+                    )
+                except Exception:
+                    retargeted = None
+                if retargeted is not None:
+                    saved_local = _dtensor_local_tensor(retargeted)
+            if saved_local is None:
+                saved_local = saved_value
+        if tuple(saved_local.shape) != tuple(target_local.shape):
+            raise RuntimeError(
+                "cannot restore model DTensor local shard across forward recovery: "
+                f"{key} local shape {tuple(saved_local.shape)} -> {tuple(target_local.shape)}"
+            )
+        with torch.no_grad():
+            target_local.copy_(
+                saved_local.to(device=target_local.device, dtype=target_local.dtype)
+            )
+        return
+
+    saved_local = _dtensor_local_tensor(saved_value)
+    if saved_local is None:
+        saved_local = saved_value
+    if not torch.is_tensor(target_value):
+        raise RuntimeError(f"cannot restore non-tensor model state value {key!r}")
+    if tuple(saved_local.shape) != tuple(target_value.shape):
+        raise RuntimeError(
+            "cannot restore model tensor across forward recovery: "
+            f"{key} shape {tuple(saved_local.shape)} -> {tuple(target_value.shape)}"
+        )
+    with torch.no_grad():
+        target_value.copy_(
+            saved_local.to(device=target_value.device, dtype=target_value.dtype)
+        )
+
+
+def _copy_model_state_dict_into_target(target, state_dict, target_state_dict) -> None:
+    aligned_state_dict = _align_state_dict_keys(state_dict, target_state_dict)
+    for key, target_value in target_state_dict.items():
+        log(f"restore model key {key} begin")
+        _copy_state_value_into_target(key, aligned_state_dict[key], target_value)
+        log(f"restore model key {key} done")
+
+
 def _load_model_chunk_state_dict(model_chunk, state_dict) -> None:
     targets = []
     inner_module = getattr(model_chunk, "module", None)
@@ -1170,16 +1281,11 @@ def _load_model_chunk_state_dict(model_chunk, state_dict) -> None:
     for target in targets:
         target_state_dict = target.state_dict()
         try:
-            aligned_state_dict = _align_state_dict_keys(state_dict, target_state_dict)
+            _copy_model_state_dict_into_target(target, state_dict, target_state_dict)
+            return
         except RuntimeError as exc:
             errors.append(str(exc))
             continue
-        aligned_state_dict = _retarget_dtensor_state_dict(
-            aligned_state_dict,
-            target_state_dict,
-        )
-        target.load_state_dict(aligned_state_dict)
-        return
 
     raise RuntimeError("; ".join(errors))
 
@@ -1320,16 +1426,23 @@ class InMemoryTrainingState:
         chunks = _unwrap_model_chunks(model)
         if len(chunks) != len(self.model_state_dicts):
             raise ValueError("model chunk count changed across forward recovery")
-        for chunk, saved in zip(chunks, self.model_state_dicts):
+        for index, (chunk, saved) in enumerate(zip(chunks, self.model_state_dicts)):
+            log(f"restore model chunk {index} begin")
             _load_model_chunk_state_dict(chunk, saved)
+            log(f"restore model chunk {index} done")
         if optimizer is not None and self.optimizer_state_dict is not None:
+            log("restore optimizer begin")
             _restore_optimizer_state(optimizer, self.optimizer_state_dict)
+            log("restore optimizer done")
         if opt_param_scheduler is not None and self.opt_param_scheduler_state_dict is not None:
+            log("restore scheduler begin")
             scheduler_state = dict(self.opt_param_scheduler_state_dict)
             for key in ("lr_warmup_steps", "lr_decay_steps", "wd_incr_steps"):
                 if hasattr(opt_param_scheduler, key):
                     scheduler_state[key] = getattr(opt_param_scheduler, key)
             opt_param_scheduler.load_state_dict(scheduler_state)
+            log("restore scheduler done")
+        log("restore rng begin")
         torch.set_rng_state(self.cpu_rng_state)
         if torch.cuda.is_available() and self.cuda_rng_state is not None:
             torch.cuda.set_rng_state(self.cuda_rng_state)
