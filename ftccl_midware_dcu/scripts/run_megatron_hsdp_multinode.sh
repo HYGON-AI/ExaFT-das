@@ -71,9 +71,25 @@ cat "${hostfile}"
 python3 "${runner}" \
   --hostfile "${hostfile}" \
   --world-size "${world_size}" \
+  --num-layers "${FTCCL_NUM_LAYERS:-2}" \
+  --hidden-size "${FTCCL_HIDDEN_SIZE:-128}" \
+  --ffn-hidden-size "${FTCCL_FFN_HIDDEN_SIZE:-512}" \
+  --num-attention-heads "${FTCCL_NUM_ATTENTION_HEADS:-4}" \
+  --seq-length "${FTCCL_SEQ_LENGTH:-64}" \
+  ${FTCCL_ATTENTION_DROPOUT:+--attention-dropout "${FTCCL_ATTENTION_DROPOUT}"} \
+  ${FTCCL_HIDDEN_DROPOUT:+--hidden-dropout "${FTCCL_HIDDEN_DROPOUT}"} \
+  ${FTCCL_USE_MCORE_MODELS:+--use-mcore-models} \
+  ${FTCCL_USE_FLASH_ATTN:+--use-flash-attn} \
+  ${FTCCL_DISABLE_BIAS_LINEAR:+--disable-bias-linear} \
+  ${FTCCL_SWIGLU:+--swiglu} \
+  ${FTCCL_WINDOW_SIZE:+--window-size="${FTCCL_WINDOW_SIZE}"} \
+  --vocab-size "${FTCCL_VOCAB_SIZE:-4096}" \
+  --transformer-impl "${FTCCL_TRANSFORMER_IMPL:-transformer_engine}" \
+  --precision "${FTCCL_PRECISION:-bf16}" \
   --tp "${FTCCL_TP:-1}" \
   --pp "${FTCCL_PP:-1}" \
   --cp "${FTCCL_CP:-1}" \
+  ${FTCCL_CP_COMM_TYPE:+--cp-comm-type "${FTCCL_CP_COMM_TYPE}"} \
   --ep "${FTCCL_EP:-1}" \
   --num-distributed-optimizer-instances "${instances}" \
   --train-iters "${train_iters}" \
@@ -82,4 +98,5 @@ python3 "${runner}" \
   --timeout-seconds "${FTCCL_TIMEOUT_SECONDS:-900}" \
   --sync-dir "${sync_dir}" \
   --log-dir "${log_dir}" \
+  ${FTCCL_NO_PERSIST_LAYER_NORM:+--no-persist-layer-norm} \
   "$@"

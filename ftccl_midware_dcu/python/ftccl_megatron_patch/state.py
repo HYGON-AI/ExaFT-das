@@ -1058,6 +1058,42 @@ def _clone_to_cpu(value):
     return value
 
 
+@dataclass
+class SavedDTensorShard:
+    local_tensor: object
+    offsets: tuple[int, ...] | None
+    sizes: tuple[int, ...] | None
+    shape: tuple[int, ...]
+    stride: tuple[int, ...]
+
+
+def _clone_model_value_to_cpu(value):
+    import torch
+
+    to_local = getattr(value, "to_local", None)
+    if callable(to_local):
+        local = to_local().detach().cpu().clone()
+        metadata = _single_dtensor_chunk_metadata(value)
+        offsets = metadata[0] if metadata is not None else None
+        sizes = metadata[1] if metadata is not None else None
+        return SavedDTensorShard(
+            local_tensor=local,
+            offsets=offsets,
+            sizes=sizes,
+            shape=tuple(int(size) for size in getattr(value, "shape", ())),
+            stride=tuple(int(stride) for stride in value.stride()),
+        )
+    if torch.is_tensor(value):
+        return value.detach().cpu().clone()
+    if isinstance(value, dict):
+        return {key: _clone_model_value_to_cpu(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clone_model_value_to_cpu(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_clone_model_value_to_cpu(item) for item in value)
+    return value
+
+
 def _unwrap_model_chunks(model):
     try:
         from megatron.core.utils import unwrap_model
@@ -1176,12 +1212,221 @@ def _retarget_full_tensor_to_uneven_dtensor(value, target, target_local, DTensor
         return None
 
 
+def _single_dtensor_chunk_metadata(value):
+    try:
+        from megatron.core.distributed.fsdp.src.megatron_fsdp.uneven_dtensor import (
+            update_uneven_dtensor_chunk_metadata,
+        )
+    except Exception:
+        return None
+
+    try:
+        update_uneven_dtensor_chunk_metadata(value)
+        chunk_list_fn = getattr(value, "__create_chunk_list__", None)
+        if not callable(chunk_list_fn):
+            local_tensor = getattr(value, "_local_tensor", None)
+            chunk_list_fn = getattr(local_tensor, "__create_chunk_list__", None)
+        if not callable(chunk_list_fn):
+            return None
+        chunk_list = chunk_list_fn()
+        if len(chunk_list) != 1:
+            return None
+        metadata = chunk_list[0]
+        offsets = tuple(int(offset) for offset in metadata.offsets)
+        sizes = tuple(int(size) for size in metadata.sizes)
+        return offsets, sizes
+    except Exception:
+        return None
+
+
+def _retarget_saved_dtensor_local_shard(saved_value, target_value, target_local):
+    if isinstance(saved_value, SavedDTensorShard):
+        saved_local = saved_value.local_tensor
+        saved_metadata = (
+            (saved_value.offsets, saved_value.sizes)
+            if saved_value.offsets is not None and saved_value.sizes is not None
+            else None
+        )
+        if tuple(saved_local.shape) == tuple(target_local.shape):
+            return saved_local
+        return _redistribute_saved_dtensor_shard(saved_value, target_value, target_local)
+
+    saved_local = _dtensor_local_tensor(saved_value)
+    if saved_local is None:
+        return None
+    saved_metadata = _single_dtensor_chunk_metadata(saved_value)
+    target_metadata = _single_dtensor_chunk_metadata(target_value)
+    if target_metadata is None:
+        return None
+    target_offsets, target_sizes = target_metadata
+    if len(target_offsets) != saved_local.dim():
+        return None
+
+    candidates = []
+    if saved_metadata is not None:
+        candidates.append(saved_metadata)
+    candidates.append(
+        (
+            tuple(0 for _ in range(saved_local.dim())),
+            tuple(int(size) for size in saved_local.shape),
+        )
+    )
+
+    for saved_offsets, saved_sizes in candidates:
+        if len(saved_offsets) != saved_local.dim():
+            continue
+        slices = []
+        for saved_offset, saved_size, target_offset, target_size in zip(
+            saved_offsets, saved_sizes, target_offsets, target_sizes
+        ):
+            relative_start = target_offset - saved_offset
+            relative_end = relative_start + target_size
+            if relative_start < 0 or relative_end > saved_size:
+                break
+            slices.append(slice(relative_start, relative_end))
+        else:
+            local_value = saved_local[tuple(slices)].contiguous()
+            if tuple(local_value.shape) == tuple(target_local.shape):
+                return local_value
+    return None
+
+
+def _intersect_chunks(source_offsets, source_sizes, target_offsets, target_sizes):
+    source_slices = []
+    target_slices = []
+    for source_offset, source_size, target_offset, target_size in zip(
+        source_offsets, source_sizes, target_offsets, target_sizes
+    ):
+        start = max(source_offset, target_offset)
+        stop = min(source_offset + source_size, target_offset + target_size)
+        if start >= stop:
+            return None
+        source_slices.append(slice(start - source_offset, stop - source_offset))
+        target_slices.append(slice(start - target_offset, stop - target_offset))
+    return tuple(source_slices), tuple(target_slices)
+
+
+def _redistribute_saved_dtensor_shard(saved_value, target_value, target_local):
+    import torch
+    import torch.distributed as dist
+
+    target_metadata = _single_dtensor_chunk_metadata(target_value)
+    if target_metadata is None:
+        return None
+    target_offsets, target_sizes = target_metadata
+    if len(target_offsets) != len(target_sizes):
+        return None
+
+    local_payload = {
+        "offsets": saved_value.offsets,
+        "sizes": saved_value.sizes,
+        "local": saved_value.local_tensor,
+    }
+    gathered = [None for _ in range(dist.get_world_size())]
+    dist.all_gather_object(gathered, local_payload)
+
+    output = torch.empty(
+        tuple(target_local.shape),
+        dtype=target_local.dtype,
+        device="cpu",
+    )
+    output.zero_()
+    wrote = False
+    for payload in gathered:
+        if not payload:
+            continue
+        source_offsets = payload.get("offsets")
+        source_sizes = payload.get("sizes")
+        source_local = payload.get("local")
+        if source_offsets is None or source_sizes is None or source_local is None:
+            continue
+        intersection = _intersect_chunks(
+            tuple(int(value) for value in source_offsets),
+            tuple(int(value) for value in source_sizes),
+            target_offsets,
+            target_sizes,
+        )
+        if intersection is None:
+            continue
+        source_slices, target_slices = intersection
+        output[target_slices].copy_(source_local[source_slices].to(dtype=output.dtype))
+        wrote = True
+
+    if not wrote and target_local.numel() != 0:
+        return None
+    return output
+
+
+def _retarget_saved_tensor_shard(saved_value, target_value, target_local):
+    import torch
+
+    if not torch.is_tensor(saved_value):
+        return None
+    target_metadata = _single_dtensor_chunk_metadata(target_value)
+    if target_metadata is None:
+        return None
+    target_offsets, target_sizes = target_metadata
+    target_shape = tuple(int(size) for size in getattr(target_value, "shape", ()))
+    saved_shape = tuple(int(size) for size in saved_value.shape)
+    if len(target_offsets) != len(saved_shape) or len(target_shape) != len(saved_shape):
+        return None
+
+    slices = []
+    for target_offset, target_size, global_size, saved_size in zip(
+        target_offsets, target_sizes, target_shape, saved_shape
+    ):
+        if saved_size == global_size:
+            saved_offset = 0
+        elif saved_size < global_size:
+            saved_offset = min(
+                (int(target_offset) // int(saved_size)) * int(saved_size),
+                int(global_size) - int(saved_size),
+            )
+        else:
+            return None
+        relative_start = int(target_offset) - saved_offset
+        relative_end = relative_start + int(target_size)
+        if relative_start < 0 or relative_end > int(saved_size):
+            return None
+        slices.append(slice(relative_start, relative_end))
+
+    local_value = saved_value[tuple(slices)].contiguous()
+    if tuple(local_value.shape) != tuple(target_local.shape):
+        return None
+    return local_value
+
+
 def _dtensor_local_tensor(value):
+    if isinstance(value, SavedDTensorShard):
+        return value.local_tensor
     local = getattr(value, "_local_tensor", None)
     if local is not None:
         return local
     to_local = getattr(value, "to_local", None)
     return to_local() if callable(to_local) else None
+
+
+def _log_dtensor_restore_mismatch(key, saved_value, target_value, target_local) -> None:
+    if "embedding.word_embeddings.weight" not in key:
+        return
+    saved_local = _dtensor_local_tensor(saved_value)
+    target_metadata = _single_dtensor_chunk_metadata(target_value)
+    saved_metadata = None
+    if isinstance(saved_value, SavedDTensorShard):
+        saved_metadata = (saved_value.offsets, saved_value.sizes)
+    else:
+        saved_metadata = _single_dtensor_chunk_metadata(saved_value)
+    log(
+        "restore model DTensor mismatch detail "
+        f"key={key} "
+        f"saved_type={type(saved_value).__name__} "
+        f"saved_shape={getattr(saved_value, 'shape', None)} "
+        f"saved_local_shape={tuple(saved_local.shape) if saved_local is not None else None} "
+        f"saved_metadata={saved_metadata} "
+        f"target_shape={tuple(getattr(target_value, 'shape', ())) if hasattr(target_value, 'shape') else None} "
+        f"target_local_shape={tuple(target_local.shape)} "
+        f"target_metadata={target_metadata}"
+    )
 
 
 def _copy_state_value_into_target(key, saved_value, target_value) -> None:
@@ -1238,6 +1483,17 @@ def _copy_state_value_into_target(key, saved_value, target_value) -> None:
             if saved_local is None:
                 saved_local = saved_value
         if tuple(saved_local.shape) != tuple(target_local.shape):
+            retargeted_local = _retarget_saved_dtensor_local_shard(
+                saved_value, target_value, target_local
+            )
+            if retargeted_local is None:
+                retargeted_local = _retarget_saved_tensor_shard(
+                    saved_value, target_value, target_local
+                )
+            if retargeted_local is not None:
+                saved_local = retargeted_local
+        if tuple(saved_local.shape) != tuple(target_local.shape):
+            _log_dtensor_restore_mismatch(key, saved_value, target_value, target_local)
             raise RuntimeError(
                 "cannot restore model DTensor local shard across forward recovery: "
                 f"{key} local shape {tuple(saved_local.shape)} -> {tuple(target_local.shape)}"
@@ -1413,7 +1669,10 @@ class InMemoryTrainingState:
             iteration=int(iteration),
             consumed_train_samples=int(consumed_train_samples),
             num_floating_point_operations_so_far=float(num_floating_point_operations_so_far),
-            model_state_dicts=[_clone_to_cpu(chunk.state_dict()) for chunk in _unwrap_model_chunks(model)],
+            model_state_dicts=[
+                _clone_model_value_to_cpu(chunk.state_dict())
+                for chunk in _unwrap_model_chunks(model)
+            ],
             optimizer_state_dict=_capture_optimizer_state(optimizer),
             opt_param_scheduler_state_dict=(
                 _clone_to_cpu(opt_param_scheduler.state_dict()) if opt_param_scheduler is not None else None

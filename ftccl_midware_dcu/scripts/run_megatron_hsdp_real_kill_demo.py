@@ -185,7 +185,8 @@ def build_training_command(args, megatron_home: Path) -> list[str]:
         "--num-attention-heads", str(args.num_attention_heads),
         "--seq-length", str(args.seq_length),
         "--max-position-embeddings", str(args.seq_length),
-        "--attention-backend", "auto",
+        "--transformer-impl", args.transformer_impl,
+        "--attention-backend", os.environ.get("FTCCL_ATTENTION_BACKEND", "auto"),
         "--micro-batch-size", "1",
         "--global-batch-size", str(global_batch_size),
         "--train-iters", str(args.train_iters),
@@ -194,7 +195,7 @@ def build_training_command(args, megatron_home: Path) -> list[str]:
         "--adam-beta2", "0.95",
         "--init-method-std", "0.006",
         "--clip-grad", "1.0",
-        "--bf16",
+        f"--{args.precision}",
         "--lr", "2.0e-4",
         "--lr-decay-style", "cosine",
         "--min-lr", "2.0e-5",
@@ -221,11 +222,34 @@ def build_training_command(args, megatron_home: Path) -> list[str]:
         "--no-mmap-bin-files",
         "--num-workers", "0",
         "--log-interval", "1",
-        "--save-interval", "1000",
+        "--save-interval", "4" if args.recovery_strategy == "checkpoint" else "1000",
         "--eval-interval", "1000",
         "--eval-iters", "0",
         "--tensorboard-dir", str(Path(args.log_dir) / "tb"),
     ]
+    if args.recovery_strategy == "checkpoint":
+        checkpoint_dir = Path(args.log_dir) / "checkpoints"
+        command.extend([
+            "--save", str(checkpoint_dir),
+            "--load", str(checkpoint_dir),
+            "--use-checkpoint-opt-param-scheduler",
+        ])
+    if args.use_mcore_models:
+        command.append("--use-mcore-models")
+    if args.use_flash_attn:
+        command.append("--use-flash-attn")
+    if args.disable_bias_linear and "--disable-bias-linear" not in command:
+        command.append("--disable-bias-linear")
+    if args.hidden_dropout is not None:
+        command.extend(["--hidden-dropout", str(args.hidden_dropout)])
+    if args.swiglu and "--swiglu" not in command:
+        command.append("--swiglu")
+    if args.attention_dropout is not None:
+        command.extend(["--attention-dropout", str(args.attention_dropout)])
+    if args.window_size:
+        command.append(f"--window-size={args.window_size}")
+    if args.cp_comm_type:
+        command.extend(["--cp-comm-type", args.cp_comm_type])
     if args.ep > 1:
         if args.num_experts <= 0:
             raise ValueError("--num-experts must be positive when --ep > 1")
@@ -240,6 +264,8 @@ def build_training_command(args, megatron_home: Path) -> list[str]:
         if args.tp <= 1:
             raise ValueError("--sequence-parallel requires --tp > 1")
         command.append("--sequence-parallel")
+    if args.no_persist_layer_norm:
+        command.append("--no-persist-layer-norm")
     if args.use_tp_pp_dp_mapping:
         command.append("--use-tp-pp-dp-mapping")
     if args.untie_embeddings_and_output_weights:
@@ -256,22 +282,34 @@ def parse_args():
     parser.add_argument("--ffn-hidden-size", type=int, default=512)
     parser.add_argument("--num-attention-heads", type=int, default=4)
     parser.add_argument("--seq-length", type=int, default=64)
+    parser.add_argument("--attention-dropout", type=float)
+    parser.add_argument("--hidden-dropout", type=float)
+    parser.add_argument("--use-mcore-models", action="store_true")
+    parser.add_argument("--use-flash-attn", action="store_true")
+    parser.add_argument("--disable-bias-linear", action="store_true")
+    parser.add_argument("--swiglu", action="store_true")
+    parser.add_argument("--window-size")
     parser.add_argument("--vocab-size", type=int, default=4096)
+    parser.add_argument("--transformer-impl", default="transformer_engine")
+    parser.add_argument("--precision", choices=("bf16", "fp16"), default=os.environ.get("FTCCL_PRECISION", "bf16"))
     parser.add_argument("--train-iters", type=int, default=100)
     parser.add_argument("--global-batch-size", type=int)
     parser.add_argument("--tp", type=int, default=1)
     parser.add_argument("--pp", type=int, default=1)
     parser.add_argument("--cp", type=int, default=1)
+    parser.add_argument("--cp-comm-type")
     parser.add_argument("--ep", type=int, default=1)
     parser.add_argument("--num-experts", type=int, default=0)
     parser.add_argument("--num-distributed-optimizer-instances", type=int, default=4)
     parser.add_argument("--sequence-parallel", action="store_true")
+    parser.add_argument("--no-persist-layer-norm", action="store_true")
     parser.add_argument("--use-tp-pp-dp-mapping", action="store_true")
     parser.add_argument("--untie-embeddings-and-output-weights", action="store_true")
     parser.add_argument("--failure-events", type=int, default=1)
     parser.add_argument("--failure-replica", default="random")
     parser.add_argument("--failure-delays")
     parser.add_argument("--replica-closure-mode", choices=("strict", "expand"))
+    parser.add_argument("--recovery-strategy", choices=("bypass", "rebuild-comm", "checkpoint"), default="bypass")
     parser.add_argument("--no-kill", action="store_true")
     parser.add_argument("--master-addr", default="127.0.0.1")
     parser.add_argument("--master-port", type=int, default=30620)
@@ -311,6 +349,45 @@ def active_processes(procs, killed_ranks):
     return {rank: proc for rank, proc in procs.items() if rank not in killed_ranks}
 
 
+def completed_ranks(sync_dir: Path) -> set[int]:
+    ranks: set[int] = set()
+    for path in sync_dir.glob("training_complete.*"):
+        try:
+            ranks.add(int(path.name.split(".", 1)[1]))
+        except (IndexError, ValueError):
+            continue
+    return ranks
+
+
+def terminate_completed_survivors(procs, survivors: list[int], completed: set[int]) -> None:
+    for rank in survivors:
+        if rank not in completed:
+            continue
+        proc = procs[rank]
+        if proc.poll() is None:
+            try:
+                proc.kill_group()
+            except (ProcessLookupError, subprocess.CalledProcessError, RuntimeError):
+                pass
+
+
+def kill_remote_rank_batch(host: str, ranks_and_handles: list[tuple[int, RankHandle]]) -> None:
+    commands = ["rc=0"]
+    for rank, handle in ranks_and_handles:
+        if handle.pid is None:
+            raise RuntimeError(f"rank {rank} is missing remote pid")
+        commands.append(
+            f"if kill -0 {handle.pid} 2>/dev/null; then "
+            f"kill -9 {handle.pid}; "
+            "else "
+            f"echo 'rank {rank} target already exited: pid={handle.pid} pgid={handle.pgid}' >&2; "
+            "rc=3; "
+            "fi"
+        )
+    commands.append("exit $rc")
+    subprocess.run(["ssh", host, "; ".join(commands)], check=True)
+
+
 def kill_replica_and_publish(plan: CanonicalPlan, procs, sync_dir: Path, *, timeout_seconds: int) -> float:
     victims = {rank: procs[rank] for rank in plan.physical_failed_ranks}
     exited = {rank: proc.poll() for rank, proc in victims.items() if proc.poll() is not None}
@@ -319,17 +396,34 @@ def kill_replica_and_publish(plan: CanonicalPlan, procs, sync_dir: Path, *, time
 
     kill_started_at = time.monotonic()
     kill_errors = {}
+    local_victims = []
+    remote_victims: dict[str, list[tuple[int, RankHandle]]] = {}
+    for rank, proc in victims.items():
+        if proc.proc is not None:
+            local_victims.append((rank, proc))
+        else:
+            if not proc.host:
+                kill_errors[rank] = "missing remote host"
+                continue
+            remote_victims.setdefault(proc.host, []).append((rank, proc))
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(victims)) as executor:
-        futures = {
-            executor.submit(proc.kill_group): rank
-            for rank, proc in victims.items()
-        }
+        futures = {}
+        for rank, proc in local_victims:
+            futures[executor.submit(proc.kill_group)] = rank
+        for host, ranks_and_handles in remote_victims.items():
+            futures[executor.submit(kill_remote_rank_batch, host, ranks_and_handles)] = tuple(
+                rank for rank, _ in ranks_and_handles
+            )
         for future in concurrent.futures.as_completed(futures):
-            rank = futures[future]
+            ranks = futures[future]
             try:
                 future.result()
             except Exception as exc:
-                kill_errors[rank] = str(exc)
+                if isinstance(ranks, tuple):
+                    for rank in ranks:
+                        kill_errors[rank] = str(exc)
+                else:
+                    kill_errors[ranks] = str(exc)
     if kill_errors:
         details = {
             rank: {
@@ -397,8 +491,15 @@ def wait_for_remote_rank_handles(sync_dir: Path, world_size: int, launcher_proc:
         if len(handles) == world_size:
             return handles
         if launcher_proc.poll() is not None:
-            # Remote workers can finish and flush their process files between the last
-            # poll and mpirun exit. Do one final scan before declaring launch failure.
+            # Remote workers can flush rank_process files shortly after mpirun exits,
+            # and multi-node NFS directory entries can appear late. Give metadata a
+            # bounded grace window before treating launch as failed.
+            grace_deadline = min(deadline, time.monotonic() + 30.0)
+            while time.monotonic() < grace_deadline:
+                collect_handles()
+                if len(handles) == world_size:
+                    return handles
+                time.sleep(0.2)
             collect_handles()
             if len(handles) == world_size:
                 return handles
@@ -424,6 +525,9 @@ def make_worker_script(command: list[str], base_env: dict[str, str], sync_dir: P
         "SHCA_CMR_LOG_LEVEL", "NCCL_NET_PLUGIN", "UCX_IB_NUM_PATHS", "C10D_USE_IPV6",
         "C10D_SOCKET_IFNAME", "HSA_FORCE_FINE_GRAIN_PCIE", "OMP_NUM_THREADS",
         "GLOG_minloglevel", "TORCHDYNAMO_DISABLE", "MEGATRON_HOME",
+        "NVTE_FUSED_ATTN", "NVTE_UNFUSED_ATTN", "NVTE_FLASH_ATTN",
+        "NVTE_DEBUG", "NVTE_DEBUG_LEVEL",
+        "FTCCL_HSDP_RECOVERY_STRATEGY",
         "FTCCL_HSDP_DISABLE_MIDDLEWARE",
     ]
     lines = ["#!/usr/bin/env bash", "set -euo pipefail"]
@@ -576,6 +680,7 @@ def main() -> int:
         "MASTER_PORT": str(args.master_port),
         "WORLD_SIZE": str(args.world_size),
         "FTCCL_RECOVERY_MODE": "hsdp",
+        "FTCCL_HSDP_RECOVERY_STRATEGY": args.recovery_strategy,
         "FTCCL_PATCH_ENABLE": "1",
         "FTCCL_BYPASS_ENABLE": "1",
         "FTCCL_BYPASS_DIR": str(sync_dir),
@@ -610,7 +715,7 @@ def main() -> int:
             logs["mpirun"] = mpirun_log
         else:
             procs, logs = launch_local_ranks(args, command=command, base_env=base_env, megatron_home=megatron_home, log_dir=log_dir)
-        print(f"[hsdp-supervisor] launched world={args.world_size} hostfile={args.hostfile or 'local'} command={' '.join(command)}", flush=True)
+        print(f"[hsdp-supervisor] launched world={args.world_size} hostfile={args.hostfile or 'local'} strategy={args.recovery_strategy} command={' '.join(command)}", flush=True)
 
         current_world_size = args.world_size
         for event_index in range(event_count):
@@ -653,14 +758,25 @@ def main() -> int:
 
         deadline = time.monotonic() + args.timeout_seconds
         survivors = [rank for rank in procs if rank not in killed_original_ranks]
+        completed: set[int] = set()
         while time.monotonic() < deadline:
+            completed = completed_ranks(sync_dir)
+            if set(survivors).issubset(completed):
+                terminate_completed_survivors(procs, survivors, completed)
+                break
             if all(procs[rank].poll() is not None for rank in survivors):
                 break
             time.sleep(0.5)
         else:
-            raise TimeoutError("timeout waiting for survivor training completion")
+            raise TimeoutError(
+                "timeout waiting for survivor training completion: "
+                f"completed={sorted(completed)} survivors={survivors}"
+            )
 
         exit_codes = {rank: proc.wait() for rank, proc in procs.items()}
+        for rank in survivors:
+            if rank in completed and exit_codes.get(rank) in (-signal.SIGKILL, -signal.SIGTERM, None):
+                exit_codes[rank] = 0
         bad_survivors = {rank: exit_codes[rank] for rank in survivors if exit_codes[rank] != 0}
         bad_victims = {rank: exit_codes[rank] for rank in killed_original_ranks if exit_codes[rank] != -signal.SIGKILL}
         if bad_survivors or bad_victims:

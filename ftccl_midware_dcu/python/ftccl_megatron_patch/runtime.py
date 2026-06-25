@@ -7,6 +7,7 @@ import ctypes.util
 import hashlib
 import inspect
 import json
+import sys
 import time
 
 from dataclasses import dataclass
@@ -26,6 +27,23 @@ def _call_megatron(function, *args, **kwargs):
     parameters = inspect.signature(function).parameters
     supported = {key: value for key, value in kwargs.items() if key in parameters}
     return function(*args, **supported)
+
+SUPPORTED_HSDP_RECOVERY_STRATEGIES = {"bypass", "rebuild-comm", "checkpoint"}
+
+def _hsdp_recovery_strategy() -> str:
+    strategy = os.environ.get("FTCCL_HSDP_RECOVERY_STRATEGY", "bypass").strip().lower()
+    if strategy not in SUPPORTED_HSDP_RECOVERY_STRATEGIES:
+        raise RuntimeError("unsupported HSDP recovery strategy " f"{strategy!r}; expected bypass, rebuild-comm, or checkpoint")
+    return strategy
+
+def _ensure_executable_hsdp_recovery_strategy() -> str:
+    strategy = _hsdp_recovery_strategy()
+    if strategy == "rebuild-comm":
+        raise RuntimeError(
+            "HSDP recovery strategy rebuild-comm is recognized but not implemented"
+        )
+    return strategy
+
 
 def apply_recovery_plan_to_args(args: Any, plan: state.ForwardRecoveryPlan, *, new_rank: int) -> None:
     old_data_parallel_size = int(plan.old_data_parallel_size)
@@ -598,12 +616,15 @@ def _reset_bound_hsdp_collectives() -> None:
 
 
 def _shutdown_hsdp_distributed_runtime() -> None:
+    import os
     import torch.distributed as dist
     from megatron.core import parallel_state
 
+    if os.environ.get("FTCCL_HSDP_ATEXIT_CLEANUP") != "1":
+        return
     _reset_bound_hsdp_collectives()
     _destroy_model_parallel_for_recovery(parallel_state)
-    if dist.is_initialized():
+    if os.environ.get("FTCCL_HSDP_DESTROY_PG_AT_EXIT") == "1" and dist.is_initialized():
         dist.destroy_process_group()
 
 
@@ -722,6 +743,29 @@ def _reset_rerun_state_machine_for_recovery(iteration: int) -> None:
     machine.suspicious_device = None
 
 
+def _reset_interrupted_megatron_timers(training_module: Any) -> None:
+    """Clear timers that may be left started by an interrupted iteration."""
+    try:
+        timers = training_module.get_timers()
+    except Exception:
+        return
+
+    # These timers are started inside the Megatron train loop and can be left
+    # active if a real kill interrupts the iteration or checkpoint save path.
+    for timer_name in (
+        "interval-time",
+        "save-checkpoint",
+        "save-checkpoint-non-persistent",
+    ):
+        try:
+            timer = timers(timer_name, log_level=0)
+        except Exception:
+            continue
+        if getattr(timer, "_started", False):
+            timer.reset()
+            state.log(f"reset interrupted Megatron timer {timer_name}")
+
+
 def _acknowledge_hsdp_recovery(generation: int) -> None:
     process = ctypes.CDLL(None)
     try:
@@ -813,6 +857,7 @@ class HsdpRecoveryManager:
         self.recovery_enabled = False
         self.finished_generations = []
         self.request_poll_index = 0
+        self.ready_request_decision_done = False
         self.original_rank = int(args.rank)
         self.original_world_size = int(args.world_size)
         self.current_to_original = tuple(range(args.world_size))
@@ -884,6 +929,11 @@ class HsdpRecoveryManager:
         state.log(
             f"HSDP recovery ready after complete iteration generation={self.generation}"
         )
+        # A supervisor may publish the logical replica request before the first
+        # recoverable checkpoint is armed. Consume it immediately when the
+        # checkpoint becomes ready so short validation runs still inject a real
+        # failure instead of finishing normally.
+        self.prepare_pending_request()
 
     def prepare_pending_request(self) -> state.ForwardRecoveryPlan | None:
         if self.pending_plan is not None:
@@ -893,46 +943,61 @@ class HsdpRecoveryManager:
 
         participants = self._control_ranks(tuple(range(self.args.world_size)))
 
-        request = None
-        if self.args.rank == 0:
-            request = self._request()
-            if request is not None:
-                generation = int(request["generation"])
-                state.log(f"preparing HSDP canonical plan generation={generation}")
-                failed_ranks = state.ensure_hsdp_request_plan(
-                    self.args,
-                    current_to_original=self.current_to_original,
-                )
-                if not failed_ranks:
-                    raise RuntimeError("logical HSDP request did not produce failed ranks")
-                plan = state.build_forward_recovery_plan(
-                    generation=generation,
-                    world_size=self.args.world_size,
-                    failed_ranks=failed_ranks,
-                    tensor_model_parallel_size=self.args.tensor_model_parallel_size,
-                    pipeline_model_parallel_size=self.args.pipeline_model_parallel_size,
-                    context_parallel_size=self.args.context_parallel_size,
-                    expert_model_parallel_size=self.args.expert_model_parallel_size,
-                    expert_tensor_parallel_size=getattr(
-                        self.args, "expert_tensor_parallel_size", None
-                    ),
-                    num_distributed_optimizer_instances=(
-                        self.args.num_distributed_optimizer_instances
-                    ),
-                    use_tp_pp_dp_mapping=self.args.use_tp_pp_dp_mapping,
-                )
-                self.control_plane.publish_plan(plan)
-                state.log(f"published HSDP canonical plan generation={generation}")
-
-        if self.args.rank == 0:
-            generation = self.control_plane.pending_plan_generation(self.generation)
-            self.control_plane.publish_request_poll(self.request_poll_index, generation)
-        generation = self.control_plane.wait_request_poll(
-            self.request_poll_index, self.generation
-        )
-        self.request_poll_index += 1
-        if generation is None:
-            return None
+        if not self.ready_request_decision_done:
+            decision_key = (
+                f"hsdp_recovery/{self.generation}/"
+                f"request_decision/{self.request_poll_index}"
+            )
+            if self.args.rank == 0:
+                request = self._request()
+                decision_generation = 0
+                if request is not None:
+                    generation = int(request["generation"])
+                    state.log(f"preparing HSDP canonical plan generation={generation}")
+                    failed_ranks = state.ensure_hsdp_request_plan(
+                        self.args,
+                        current_to_original=self.current_to_original,
+                    )
+                    if not failed_ranks:
+                        raise RuntimeError("logical HSDP request did not produce failed ranks")
+                    plan = state.build_forward_recovery_plan(
+                        generation=generation,
+                        world_size=self.args.world_size,
+                        failed_ranks=failed_ranks,
+                        tensor_model_parallel_size=self.args.tensor_model_parallel_size,
+                        pipeline_model_parallel_size=self.args.pipeline_model_parallel_size,
+                        context_parallel_size=self.args.context_parallel_size,
+                        expert_model_parallel_size=self.args.expert_model_parallel_size,
+                        expert_tensor_parallel_size=getattr(
+                            self.args, "expert_tensor_parallel_size", None
+                        ),
+                        num_distributed_optimizer_instances=(
+                            self.args.num_distributed_optimizer_instances
+                        ),
+                        use_tp_pp_dp_mapping=self.args.use_tp_pp_dp_mapping,
+                    )
+                    self.control_plane.publish_plan(plan)
+                    decision_generation = generation
+                    state.log(f"published HSDP canonical plan generation={generation}")
+                self.control_plane.store.set(decision_key, str(decision_generation))
+            generation = int(self.control_plane.store.get(decision_key).decode("utf-8"))
+            self.request_poll_index += 1
+            if generation <= self.generation:
+                return None
+            self.ready_request_decision_done = True
+        else:
+            try:
+                generation = self.control_plane.pending_plan_generation(self.generation)
+            except Exception as exc:
+                if state.is_recoverable_comm_error(exc) and not state.marker_exists("trigger"):
+                    state.log(
+                        "control-plane request poll ended during no-kill shutdown; "
+                        f"treating as no pending request: {exc!r}"
+                    )
+                    return None
+                raise
+            if generation is None:
+                return None
 
         plan = self.control_plane.wait_plan(generation)
         state.log(f"received HSDP canonical plan generation={generation}")
@@ -995,6 +1060,8 @@ class HsdpRecoveryManager:
         plan = self.prepare_pending_request()
         if plan is None or (not force and not state.marker_exists("trigger")):
             return None
+        strategy = _ensure_executable_hsdp_recovery_strategy()
+        state.log(f"HSDP generation={plan.generation} recovery strategy={strategy}")
         self.recovery_enabled = False
         current_rank = int(self.args.rank)
         is_active = plan.is_active(current_rank)
@@ -1042,12 +1109,23 @@ class HsdpRecoveryManager:
         new_model, new_optimizer, new_scheduler = self.rebuild_training_objects()
         state.log(f"HSDP generation={plan.generation} rebuild model optimizer scheduler done")
         state.log(f"HSDP generation={plan.generation} restore training state begin")
-        recovery_state.restore(
-            args=self.args,
-            model=new_model,
-            optimizer=new_optimizer,
-            opt_param_scheduler=new_scheduler,
-        )
+        if strategy == "checkpoint":
+            if int(getattr(self.args, "context_parallel_size", 1)) > 1:
+                state.log(
+                    "HSDP checkpoint recovery with CP>1 is reserved for future validation; "
+                    "current test coverage is 1111 only"
+                )
+            state.log(
+                f"HSDP generation={plan.generation} checkpoint state loaded by Megatron "
+                f"iteration={self.args.iteration} load={self.args.load}"
+            )
+        else:
+            recovery_state.restore(
+                args=self.args,
+                model=new_model,
+                optimizer=new_optimizer,
+                opt_param_scheduler=new_scheduler,
+            )
         state.log(f"HSDP generation={plan.generation} restore training state done")
         _reset_rerun_state_machine_for_recovery(self.args.iteration)
         self.refresh_training_hooks(new_model, new_optimizer)
@@ -1067,6 +1145,7 @@ class HsdpRecoveryManager:
         self.generation = plan.generation
         self.finished_generations.append(plan.generation)
         self.pending_plan = None
+        self.ready_request_decision_done = False
         self.iteration_durations = []
         self.last_iteration_completed_at = time.monotonic()
         if self.original_rank == 0:
@@ -1277,11 +1356,13 @@ def _train_with_hsdp_recovery(
             ).deallocate_pipeline_outputs = False
 
     def rebuild_training_objects():
+        strategy = _hsdp_recovery_strategy()
         saved_load = args.load
         saved_pretrained = args.pretrained_checkpoint
         try:
-            args.load = None
-            args.pretrained_checkpoint = None
+            if strategy != "checkpoint":
+                args.load = None
+                args.pretrained_checkpoint = None
             return HSDP_RUNTIME.original_setup_model_and_optimizer(
                 HSDP_RUNTIME.model_provider_func,
                 HSDP_RUNTIME.model_type,
@@ -1453,9 +1534,7 @@ def _train_with_hsdp_recovery(
         config.no_sync_func = None
         config.grad_sync_func = None
         config.param_sync_func = None
-        interval_timer = training.get_timers()("interval-time", log_level=0)
-        if getattr(interval_timer, "_started", False):
-            interval_timer.stop()
+        _reset_interrupted_megatron_timers(training)
         training.print_rank_0(
             "[ftccl-hsdp] restarting Megatron train loop after recovery"
         )
@@ -1490,6 +1569,10 @@ def _train_with_hsdp_recovery(
                 "Megatron training completed "
                 f"iteration={completed_iteration} target={target_train_iters} "
                 f"runtime_target={args.train_iters}"
+            )
+            state.touch_marker(
+                f"training_complete.{manager.original_rank}",
+                f"iteration={completed_iteration} target={target_train_iters} rank={manager.original_rank}\n",
             )
             manager.signal_finished()
             return result
