@@ -762,7 +762,6 @@ def main() -> int:
         while time.monotonic() < deadline:
             completed = completed_ranks(sync_dir)
             if set(survivors).issubset(completed):
-                terminate_completed_survivors(procs, survivors, completed)
                 break
             if all(procs[rank].poll() is not None for rank in survivors):
                 break
@@ -774,6 +773,7 @@ def main() -> int:
             )
 
         exit_codes = {rank: proc.wait() for rank, proc in procs.items()}
+        completed = completed_ranks(sync_dir)
         for rank in survivors:
             if rank in completed and exit_codes.get(rank) in (-signal.SIGKILL, -signal.SIGTERM, None):
                 exit_codes[rank] = 0
@@ -781,7 +781,8 @@ def main() -> int:
         bad_victims = {rank: exit_codes[rank] for rank in killed_original_ranks if exit_codes[rank] != -signal.SIGKILL}
         if bad_survivors or bad_victims:
             raise RuntimeError(f"unexpected exit codes survivors={bad_survivors} victims={bad_victims}; logs={log_dir}")
-        print(f"FTCCL_HSDP_REAL_KILL_PASS events={event_count} killed={sorted(killed_original_ranks)} exit_codes={exit_codes} logs={log_dir}", flush=True)
+        label = "NO_KILL" if args.no_kill else "REAL_KILL"
+        print(f"FTCCL_HSDP_{label}_PASS events={event_count} killed={sorted(killed_original_ranks)} exit_codes={exit_codes} logs={log_dir}", flush=True)
         return 0
     finally:
         for handle in logs.values():

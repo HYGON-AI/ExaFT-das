@@ -854,6 +854,7 @@ class HsdpRecoveryManager:
         self.refresh_training_hooks = refresh_training_hooks
         self.generation = 0
         self.pending_plan = None
+        self.recovering_generation = None
         self.recovery_enabled = False
         self.finished_generations = []
         self.request_poll_index = 0
@@ -1060,8 +1061,15 @@ class HsdpRecoveryManager:
         plan = self.prepare_pending_request()
         if plan is None or (not force and not state.marker_exists("trigger")):
             return None
+        if self.recovering_generation == plan.generation:
+            state.log(
+                f"HSDP generation={plan.generation} recovery already in progress; "
+                "ignoring duplicate recoverable error"
+            )
+            return None
         strategy = _ensure_executable_hsdp_recovery_strategy()
         state.log(f"HSDP generation={plan.generation} recovery strategy={strategy}")
+        self.recovering_generation = plan.generation
         self.recovery_enabled = False
         current_rank = int(self.args.rank)
         is_active = plan.is_active(current_rank)
@@ -1097,6 +1105,7 @@ class HsdpRecoveryManager:
             self.control_plane.wait_signal(
                 f"hsdp_recovery/{plan.generation}/finished"
             )
+            self.recovering_generation = None
             return False
 
         new_rank = plan.new_rank(current_rank)
@@ -1143,6 +1152,7 @@ class HsdpRecoveryManager:
             self.current_to_original[rank] for rank in plan.active_ranks
         )
         self.generation = plan.generation
+        self.recovering_generation = None
         self.finished_generations.append(plan.generation)
         self.pending_plan = None
         self.ready_request_decision_done = False
