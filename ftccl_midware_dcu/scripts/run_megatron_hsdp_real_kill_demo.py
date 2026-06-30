@@ -234,6 +234,14 @@ def build_training_command(args, megatron_home: Path) -> list[str]:
             "--load", str(checkpoint_dir),
             "--use-checkpoint-opt-param-scheduler",
         ])
+    if args.group_query_attention:
+        command.append("--group-query-attention")
+    if args.num_query_groups:
+        command.extend(["--num-query-groups", str(args.num_query_groups)])
+    if args.normalization:
+        command.extend(["--normalization", args.normalization])
+    if args.position_embedding_type:
+        command.extend(["--position-embedding-type", args.position_embedding_type])
     if args.use_mcore_models:
         command.append("--use-mcore-models")
     if args.use_flash_attn:
@@ -281,6 +289,10 @@ def parse_args():
     parser.add_argument("--hidden-size", type=int, default=128)
     parser.add_argument("--ffn-hidden-size", type=int, default=512)
     parser.add_argument("--num-attention-heads", type=int, default=4)
+    parser.add_argument("--num-query-groups", type=int)
+    parser.add_argument("--group-query-attention", action="store_true")
+    parser.add_argument("--normalization")
+    parser.add_argument("--position-embedding-type")
     parser.add_argument("--seq-length", type=int, default=64)
     parser.add_argument("--attention-dropout", type=float)
     parser.add_argument("--hidden-dropout", type=float)
@@ -529,12 +541,18 @@ def make_worker_script(command: list[str], base_env: dict[str, str], sync_dir: P
         "NVTE_DEBUG", "NVTE_DEBUG_LEVEL",
         "FTCCL_HSDP_RECOVERY_STRATEGY",
         "FTCCL_HSDP_DISABLE_MIDDLEWARE",
+        "FTCCL_HSDP_SNAPSHOT_DEVICE",
     ]
     lines = ["#!/usr/bin/env bash", "set -euo pipefail"]
     if env_file.exists():
         lines.append(f"source {shlex.quote(str(env_file))}")
     if midware_env.exists():
         lines.append(f"source {shlex.quote(str(midware_env))}")
+    lines.extend([
+        "if [[ \"${FTCCL_RECOVERY_MODE:-}\" == \"hsdp\" ]]; then",
+        "  unset FTCCL_BYPASS_DEAD_RANK",
+        "fi",
+    ])
     lines.append("unset CUDA_DEVICE_MAX_CONNECTIONS")
     for key in keep:
         value = base_env.get(key)

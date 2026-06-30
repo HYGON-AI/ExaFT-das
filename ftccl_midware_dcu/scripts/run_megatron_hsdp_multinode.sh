@@ -75,6 +75,10 @@ python3 "${runner}" \
   --hidden-size "${FTCCL_HIDDEN_SIZE:-128}" \
   --ffn-hidden-size "${FTCCL_FFN_HIDDEN_SIZE:-512}" \
   --num-attention-heads "${FTCCL_NUM_ATTENTION_HEADS:-4}" \
+  ${FTCCL_NUM_QUERY_GROUPS:+--num-query-groups "${FTCCL_NUM_QUERY_GROUPS}"} \
+  ${FTCCL_GROUP_QUERY_ATTENTION:+--group-query-attention} \
+  ${FTCCL_NORMALIZATION:+--normalization "${FTCCL_NORMALIZATION}"} \
+  ${FTCCL_POSITION_EMBEDDING_TYPE:+--position-embedding-type "${FTCCL_POSITION_EMBEDDING_TYPE}"} \
   --seq-length "${FTCCL_SEQ_LENGTH:-64}" \
   ${FTCCL_ATTENTION_DROPOUT:+--attention-dropout "${FTCCL_ATTENTION_DROPOUT}"} \
   ${FTCCL_HIDDEN_DROPOUT:+--hidden-dropout "${FTCCL_HIDDEN_DROPOUT}"} \
@@ -93,10 +97,14 @@ python3 "${runner}" \
   --ep "${FTCCL_EP:-1}" \
   --num-distributed-optimizer-instances "${instances}" \
   --train-iters "${train_iters}" \
+  ${FTCCL_GLOBAL_BATCH_SIZE:+--global-batch-size "${FTCCL_GLOBAL_BATCH_SIZE}"} \
   --master-addr "${master_addr}" \
   --master-port "${master_port}" \
   --timeout-seconds "${FTCCL_TIMEOUT_SECONDS:-900}" \
   --sync-dir "${sync_dir}" \
   --log-dir "${log_dir}" \
   ${FTCCL_NO_PERSIST_LAYER_NORM:+--no-persist-layer-norm} \
+  ${FTCCL_SEQUENCE_PARALLEL:+--sequence-parallel} \
+  ${FTCCL_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS:+--untie-embeddings-and-output-weights} \
+  ${FTCCL_USE_TP_PP_DP_MAPPING:+--use-tp-pp-dp-mapping} \
   "$@"

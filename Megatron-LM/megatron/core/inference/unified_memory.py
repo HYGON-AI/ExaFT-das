@@ -61,7 +61,11 @@ has_unified_memory = False
 _alloc = None
 
 # Build the .so upon import; this avoids issues.
-if _has_mem_pool:
+# DCU/HIP deployments do not use this CUDA managed-memory allocator.
+# Keep the default NVIDIA behavior, but allow DCU launchers to skip the
+# import-time CUDA extension build instead of blocking before Megatron init.
+_skip_unified_memory_build = os.environ.get("MEGATRON_SKIP_UNIFIED_MEMORY_BUILD", "0") == "1"
+if _has_mem_pool and not _skip_unified_memory_build:
     _extra_ldflags = ["-lcudart"]
     if CUDA_HOME:
         _cuda_lib = os.path.join(CUDA_HOME, "lib64")

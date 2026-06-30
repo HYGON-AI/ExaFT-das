@@ -1067,12 +1067,54 @@ class SavedDTensorShard:
     stride: tuple[int, ...]
 
 
+def _snapshot_model_on_device():
+    import os
+
+    return os.environ.get("FTCCL_HSDP_SNAPSHOT_DEVICE", "cpu").strip().lower() == "device"
+
+
+def _snapshot_copy_chunk_numel(tensor):
+    import os
+
+    chunk_mb = int(os.environ.get("FTCCL_HSDP_SNAPSHOT_CHUNK_MB", "256"))
+    chunk_bytes = max(1, chunk_mb) * 1024 * 1024
+    return max(1, chunk_bytes // max(1, tensor.element_size()))
+
+
+def _tensor_storage_nbytes(tensor):
+    try:
+        return int(tensor.untyped_storage().nbytes())
+    except Exception:
+        try:
+            return int(tensor.storage().nbytes())
+        except Exception:
+            return None
+
+
+def _clone_model_tensor_for_snapshot(value):
+    detached = value.detach()
+    if _snapshot_model_on_device():
+        source = detached.contiguous()
+        storage_nbytes = _tensor_storage_nbytes(source)
+        if source.numel() == 0 or storage_nbytes == 0:
+            return source
+        clone = source.new_empty(source.shape)
+        source_flat = source.view(-1)
+        clone_flat = clone.view(-1)
+        chunk = _snapshot_copy_chunk_numel(source)
+        for start in range(0, source_flat.numel(), chunk):
+            end = min(start + chunk, source_flat.numel())
+            clone_flat[start:end].copy_(source_flat[start:end])
+        return clone
+    return detached.cpu().clone()
+
+
 def _clone_model_value_to_cpu(value):
     import torch
 
     to_local = getattr(value, "to_local", None)
     if callable(to_local):
-        local = to_local().detach().cpu().clone()
+        local = _clone_model_tensor_for_snapshot(to_local())
         metadata = _single_dtensor_chunk_metadata(value)
         offsets = metadata[0] if metadata is not None else None
         sizes = metadata[1] if metadata is not None else None
@@ -1084,7 +1126,7 @@ def _clone_model_value_to_cpu(value):
             stride=tuple(int(stride) for stride in value.stride()),
         )
     if torch.is_tensor(value):
-        return value.detach().cpu().clone()
+        return _clone_model_tensor_for_snapshot(value)
     if isinstance(value, dict):
         return {key: _clone_model_value_to_cpu(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -1396,14 +1438,58 @@ def _retarget_saved_tensor_shard(saved_value, target_value, target_local):
     return local_value
 
 
+def _is_zero_storage_view_error(exc: BaseException) -> bool:
+    message = str(exc)
+    return "setStorage" in message and "storage of size 0" in message
+
+
+def _valid_local_tensor_or_none(local):
+    if local is None:
+        return None
+    try:
+        if _tensor_storage_nbytes(local) == 0:
+            return None
+        return local
+    except RuntimeError as exc:
+        if _is_zero_storage_view_error(exc):
+            return None
+        raise
+
+
 def _dtensor_local_tensor(value):
     if isinstance(value, SavedDTensorShard):
-        return value.local_tensor
-    local = getattr(value, "_local_tensor", None)
-    if local is not None:
-        return local
-    to_local = getattr(value, "to_local", None)
-    return to_local() if callable(to_local) else None
+        return _valid_local_tensor_or_none(value.local_tensor)
+    try:
+        local = getattr(value, "_local_tensor", None)
+        if local is not None:
+            return _valid_local_tensor_or_none(local)
+        to_local = getattr(value, "to_local", None)
+        return _valid_local_tensor_or_none(to_local()) if callable(to_local) else None
+    except RuntimeError as exc:
+        if _is_zero_storage_view_error(exc):
+            return None
+        raise
+
+
+def _copy_tensor_chunked_(target, source) -> None:
+    if target.numel() == 0 or _tensor_storage_nbytes(target) == 0:
+        return
+    if target.numel() != source.numel():
+        raise RuntimeError(
+            "cannot chunk-copy tensor with different numel: "
+            f"{source.numel()} -> {target.numel()}"
+        )
+    if not target.is_contiguous():
+        target.copy_(source.to(device=target.device, dtype=target.dtype))
+        return
+    target_flat = target.view(-1)
+    source_flat = source.reshape(-1)
+    chunk = _snapshot_copy_chunk_numel(target)
+    for start in range(0, target_flat.numel(), chunk):
+        end = min(start + chunk, target_flat.numel())
+        target_flat[start:end].copy_(
+            source_flat[start:end].to(device=target.device, dtype=target.dtype)
+        )
 
 
 def _log_dtensor_restore_mismatch(key, saved_value, target_value, target_local) -> None:
@@ -1461,8 +1547,10 @@ def _copy_state_value_into_target(key, saved_value, target_value) -> None:
         target_value = target_data
 
     target_local = _dtensor_local_tensor(target_value)
+    if target_local is None and callable(getattr(target_value, "to_local", None)):
+        return
     if target_local is not None:
-        if target_local.numel() == 0:
+        if target_local.numel() == 0 or _tensor_storage_nbytes(target_local) == 0:
             return
         saved_local = _dtensor_local_tensor(saved_value)
         if saved_local is None:
@@ -1499,9 +1587,7 @@ def _copy_state_value_into_target(key, saved_value, target_value) -> None:
                 f"{key} local shape {tuple(saved_local.shape)} -> {tuple(target_local.shape)}"
             )
         with torch.no_grad():
-            target_local.copy_(
-                saved_local.to(device=target_local.device, dtype=target_local.dtype)
-            )
+            _copy_tensor_chunked_(target_local, saved_local)
         return
 
     saved_local = _dtensor_local_tensor(saved_value)
@@ -1515,16 +1601,20 @@ def _copy_state_value_into_target(key, saved_value, target_value) -> None:
             f"{key} shape {tuple(saved_local.shape)} -> {tuple(target_value.shape)}"
         )
     with torch.no_grad():
-        target_value.copy_(
-            saved_local.to(device=target_value.device, dtype=target_value.dtype)
-        )
+        _copy_tensor_chunked_(target_value, saved_local)
 
 
 def _copy_model_state_dict_into_target(target, state_dict, target_state_dict) -> None:
     aligned_state_dict = _align_state_dict_keys(state_dict, target_state_dict)
     for key, target_value in target_state_dict.items():
         log(f"restore model key {key} begin")
-        _copy_state_value_into_target(key, aligned_state_dict[key], target_value)
+        try:
+            _copy_state_value_into_target(key, aligned_state_dict[key], target_value)
+        except RuntimeError as exc:
+            if _is_zero_storage_view_error(exc):
+                log(f"restore model key {key} skipped zero-storage local shard")
+                continue
+            raise
         log(f"restore model key {key} done")
 
 
