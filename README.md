@@ -307,129 +307,41 @@ job only. No fixed world size, victim rank or post-recovery batch is injected.
 Migration still uses its supervisor and spare-placement plan described below;
 preloading alone does not launch replacement ranks.
 
-## Script entry points
+## Recovery validation scripts
 
-All entries below are under `ftccl_midware_dcu/scripts/`. Demo scripts run a
-small training experiment; E2E scripts exercise the shared launch path. The
-launchers orchestrate workers and checks; recovery itself is implemented in
-the middleware and Python runtime.
+The checkpoint, bypass, and migration validation entries are all under
+`ftccl_midware_dcu/scripts/`:
 
-| Script | Role and usage |
-| --- | --- |
-| `run_megatron_hsdp_real_kill_demo.py` | Bypass demo: launch Megatron workers, resolve a failed replica, issue real `SIGKILL`, and check survivor recovery and completion. Use `--no-kill` for a control. |
-| `run_megatron_hsdp_e2e.sh` | Bypass E2E entry: select `--mode no-kill`, `real-kill`, or `real-kill-3fail`; use `--topology 1111 --inner N`. Delegates to the shared launcher. |
-| `run_megatron_hsdp_multinode.sh` | Shared allocation/environment launcher for both paths. Uses Slurm or `FTCCL_HOSTFILE`; `--recovery-strategy migrate` selects migration and reserves a spare. Additional arguments reach the selected demo. |
-| `run_megatron_migration_demo.py` | Generate placements, start the supervisor, and inject one non-rank-0 failure after a committed snapshot. Use `--spare-device` locally or `--spare-hostfile` across nodes. `--car-profile PATH` enables adaptive recovery instead of fixed migration. |
-| `run_megatron_migration_e2e.sh` | Run a no-failure control followed by migration with the same configuration; compare every rank's final full state and per-iteration local losses. |
-| `run_megatron_migration.py` | Migration supervisor/worker entry, normally called by the demo. Accepts `--fault-mode --plan PATH --run-dir PATH --master-addr HOST`, followed by `--` and the training script/arguments. Coordinates snapshots, confirms worker exit, starts the replacement, and checks recovery. It does not inject the demo failure itself. |
-| `run_smoke.sh` | DP all-reduce smoke test. Requires `--hostfile`; `--bypass --dead-rank R` exercises removal of one rank without running Megatron. |
-| `run_hsdp_smoke.sh` | Multi-rank collective smoke test. Use `--bypass --failed-ranks 2,3 --replica-size 2`; supports sequential failure groups. |
-| `ftccl_bypassctl.py` | Publish, inspect, or clear bypass control files with `request`, `status`, and `clear`. It neither launches training nor sends `SIGKILL`. |
-| `megatron_env.sh` | Load FTCCL into an existing training worker: select the backend/interposer and Python adapter without changing devices, network interfaces, or model arguments. |
+| Recovery | Demo entry | End-to-end validation |
+| --- | --- | --- |
+| Checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
+| Bypass | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy bypass` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy bypass` |
+| Migration | `run_megatron_migration_demo.py` | `run_megatron_migration_e2e.sh` |
+
+For checkpoint and bypass, use `--mode no-kill` for the matching control. The
+migration E2E script runs its control and fault case in one invocation. All
+three paths reuse `run_megatron_hsdp_multinode.sh` for allocation and environment
+setup.
+
+Supporting entries are `run_megatron_migration.py`, `megatron_env.sh`, and
+`ftccl_bypassctl.py`. The collective-only checks are `run_smoke.sh` and
+`run_hsdp_smoke.sh`.
 
 ## Cost-aware adaptive recovery (CAR)
 
-CAR is a middleware policy, not a fourth recovery mechanism. It first filters
-feasible **checkpoint, bypass and migration** candidates, then minimizes their
-estimated remaining completion time using the paper's three cost equations.
-The supervisor publishes one decision after confirming worker failure; every
-worker executes that same generation's decision.
-
-Enable it through the existing allocation/environment launcher:
+CAR is an optional middleware policy that uses measured runtime data to choose
+between checkpoint restart, bypass, and migration for the current failure.
+Enable it through the existing allocation and environment launcher:
 
 ```bash
-# Use the already allocated Slurm nodes or FTCCL_HOSTFILE/FTCCL_SPARE_HOSTFILE.
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate \
   --car-profile /path/to/measured-car-profile.json
 ```
 
-Here `migrate` selects the existing **spare-aware allocation path**, not CAR's
-final recovery choice. The demo also accepts `--car-profile` directly. For an
-existing placement plan, without demo fault injection (define `MEGATRON_ARGS`
-as the argument array from the existing training command):
-
-```bash
-python3 ftccl_midware_dcu/scripts/run_megatron_migration.py \
-  --fault-mode --car-profile /path/to/measured-car-profile.json \
-  --plan /path/to/placements.json --run-dir /shared/job/car-run \
-  --master-addr coordinator-host --master-port 30620 \
-  -- "${MEGATRON_ARGS[@]}"
-```
-
-Use a new private run directory shared by all training and spare hosts. The
-supervisor inherits the existing platform environment; only training children
-enable the CAR adapter. Existing launch commands without `--car-profile` keep
-their fixed strategy. Setting `FTCCL_HSDP_RECOVERY_STRATEGY=car` alone is not a
-replacement for the supervisor and its placement/profile inputs.
-
-| Selected strategy | Executed recovery |
-| --- | --- |
-| Checkpoint | Stop the remaining original workers, restart all ranks on the recovery allocation, and restore the designated checkpoint. Replayed samples contribute to the cost. |
-| Bypass | Retire the complete affected replica closure, retain active survivor processes, rebuild their groups and restore their latest committed state. |
-| Migration | Retain survivor processes, launch only failed ranks on verified compatible spares, and restore the latest committed state at the original world size. |
-
-### Measurements and decision records
-
-The profile schema is `ftccl.car.profile.v1`. `configurations` maps
-`car_profile.configuration_id(topology)` to an object containing the exact
-`topology`, measured `throughput` in **samples/second**, and measured phase
-fields for each candidate:
-
-| Profile section | Fields; times are seconds and bandwidth is bytes/second |
-| --- | --- |
-| `checkpoint` | `restart_seconds`, `bandwidth_bytes_per_second`, `init_seconds` |
-| `bypass` | `reconfigure_seconds`, `adapt_seconds` |
-| `migration` | `allocate_seconds`, `bandwidth_bytes_per_second`, `join_seconds`, `adapt_seconds` |
-
-Use the exact topology/workload object emitted in `ready.<rank>.json` or
-`car.profile.json`; bypass needs the resulting reduced world size and optimizer
-instance count. `CostModel.observe_training(topology, samples, seconds)` and
-`CostModel.observe_recovery(strategy, topology, phases)` build/update these
-records, and `CostModel.to_dict()` produces the serializable profile. Use
-measurements from the same execution path and workload, not arbitrary example
-constants. State-transfer bytes and remaining/replayed samples are read from
-the actual committed state at the fault, not copied from an old profile.
-
-An empty profile is valid for a no-fault measurement run (`--no-kill` on the
-demo): `{"schema":"ftccl.car.profile.v1","configurations":{}}`. That records
-the current layout's throughput, **not** unknown recovery latencies or the
-throughput of unexecuted layouts. Bootstrap those fields from profiling before
-an adaptive fault run. With multiple feasible candidates, missing measurements
-cause an explicit error; CAR never invents a cost or treats missing profiling
-as physical infeasibility. A single feasible candidate needs no cost comparison.
-
-`car.decision.json` records the generation, physical failures, active ranks,
-restoration point, feasibility context and costs. `car.profile.json` stores
-updated measured throughput/recovery phases; it does not overwrite the input
-profile. `restored.*.json`, `progress.*.json` and `result.json` verify restoration,
-process identity and continued progress. Training throughput measurements
-exclude CAR's state-publication wait; the first recovered iteration is excluded
-from the steady-state update.
-
-### Current adapter scope
-
-The CAR adapter supports one planned non-coordinator failure event under the
-existing DP/HSDP migration restrictions (TP/PP/CP/EP=1 and deterministic data
-loading). It preserves global batch size and the sample target; bypass is
-infeasible if the surviving ranks cannot form an integral microbatch count.
-Model/optimizer shards must remain recoverable as complete replicas. Spares
-must pass device/software compatibility and job-rendezvous checks.
-
-The current adapter uses native RCCL abort/reinitialization for its recovery
-groups. It synchronously writes full-state runtime snapshots into
-`iteration.<N>/` at each committed iteration starting at the designated
-checkpoint iteration. That first snapshot remains the checkpoint rollback
-point; later snapshots provide the latest committed in-place recovery state.
-This disk-backed implementation adds I/O and storage overhead and is **not** a
-claim of memory-only recovery or the paper's performance. Provision storage
-for the run; snapshots are retained. The fixed-rank `--verify-state` observer
-and migration comparison E2E are not applicable when CAR may shrink the world.
-
-CAR has unit/protocol and installed-wrapper tests without training; real-DCU
-training recovery and performance must be validated separately before claiming
-paper-scale results. Existing bypass/migration validation does not establish
-CAR validation automatically.
+`--car-profile` activates CAR with measurements from the target workload. The
+run directory records the selected strategy in `car.decision.json` and updated
+measurements in `car.profile.json`.
 
 ## Running the training examples
 

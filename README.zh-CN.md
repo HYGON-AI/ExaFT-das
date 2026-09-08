@@ -223,77 +223,38 @@ mpirun <original MPI options> bash /path/to/ftccl-worker.sh <original training a
 
 每个作业应使用独立的 `FTCCL_BYPASS_DIR`；跨节点运行时必须是共享路径。默认 `/tmp/ftccl_bypass` 只适合单个本机任务。接入时不注入固定 world size、故障 rank 或恢复后 batch。迁移仍需下文的监督进程和备用设备计划，仅预加载动态库不会启动替代 rank。
 
-## 脚本入口
+## 恢复验证脚本
 
-下表中的脚本均位于 `ftccl_midware_dcu/scripts/`。Demo 用于运行小模型训练实验，E2E 用于验证经过共用启动链路的完整流程。启动脚本负责组织 worker 和检查结果，恢复逻辑本身由中间件和 Python 运行时实现。
+Checkpoint、bypass 和 migration 的验证入口统一位于
+`ftccl_midware_dcu/scripts/`：
 
-| 脚本 | 作用与用法 |
-| --- | --- |
-| `run_megatron_hsdp_real_kill_demo.py` | Bypass demo：启动 Megatron worker，解析故障副本，发送真实 `SIGKILL`，检查幸存进程恢复并完成训练。使用 `--no-kill` 运行无故障对照。 |
-| `run_megatron_hsdp_e2e.sh` | Bypass E2E 入口：通过 `--mode no-kill`、`real-kill` 或 `real-kill-3fail` 选择模式，使用 `--topology 1111 --inner N` 配置拓扑，再调用共用启动器。 |
-| `run_megatron_hsdp_multinode.sh` | 两条恢复路径共用的资源与环境启动器。读取 Slurm 分配或 `FTCCL_HOSTFILE`；`--recovery-strategy migrate` 选择迁移并预留备用资源。其他参数传给对应 demo。 |
-| `run_megatron_migration_demo.py` | 生成 rank 放置方案，启动监督进程，在快照提交后注入一次非 rank 0 故障。本机使用 `--spare-device`，跨节点使用 `--spare-hostfile`；增加 `--car-profile PATH` 后使用自适应恢复而非固定迁移。 |
-| `run_megatron_migration_e2e.sh` | 先运行无故障对照，再用相同配置运行故障迁移；逐 rank 比较最终完整状态和每次迭代的本地 loss。 |
-| `run_megatron_migration.py` | 迁移监督进程及 worker 入口，通常由 demo 调用。接收 `--fault-mode --plan PATH --run-dir PATH --master-addr HOST`，再通过 `--` 传入训练脚本及参数。协调快照、确认 worker 退出、启动替代进程并检查恢复，不负责注入 demo 故障。 |
-| `run_smoke.sh` | DP all-reduce 冒烟测试。必须指定 `--hostfile`；`--bypass --dead-rank R` 验证移除单个 rank 的通信路径，不运行 Megatron。 |
-| `run_hsdp_smoke.sh` | 多 rank 集合通信冒烟测试。使用 `--bypass --failed-ranks 2,3 --replica-size 2`，也支持连续多组故障。 |
-| `ftccl_bypassctl.py` | 使用 `request`、`status`、`clear` 发布、查看或清理 bypass 控制文件；不启动训练，也不发送 `SIGKILL`。 |
-| `megatron_env.sh` | 将 FTCCL 加载到原训练 worker：配置后端库、拦截库和 Python 适配器，不改变设备分配、网卡或模型参数。 |
+| 恢复方式 | Demo 入口 | 端到端验证 |
+| --- | --- | --- |
+| Checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
+| Bypass | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy bypass` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy bypass` |
+| Migration | `run_megatron_migration_demo.py` | `run_megatron_migration_e2e.sh` |
+
+Checkpoint 和 bypass 使用 `--mode no-kill` 运行对应对照；migration E2E 会在
+一次调用中依次运行对照与故障实验。三条路径共用
+`run_megatron_hsdp_multinode.sh` 完成资源分配和环境准备。
+
+辅助入口包括 `run_megatron_migration.py`、`megatron_env.sh` 和
+`ftccl_bypassctl.py`。仅验证集合通信时使用 `run_smoke.sh` 和
+`run_hsdp_smoke.sh`。
 
 ## 成本感知自适应恢复（CAR）
 
-CAR 是中间件策略层，不是第四种恢复机制。它先筛选 **checkpoint、bypass、migration** 的可行性，再按论文中的三个成本公式选择预计剩余完成时间最短的策略。监督进程确认 worker 故障后只发布一份决策，所有 worker 执行同一故障代次的决策。
-
-复用现有资源分配和环境入口启动：
+CAR 是可选的中间件策略，使用实测运行数据在 checkpoint、bypass 和 migration
+中选择当前故障的恢复方案。复用现有资源分配和环境入口启动：
 
 ```bash
-# 使用已分配的 Slurm 节点，或 FTCCL_HOSTFILE/FTCCL_SPARE_HOSTFILE。
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate \
   --car-profile /path/to/measured-car-profile.json
 ```
 
-这里的 `migrate` 仅选择已有的**预留备用资源分配路径**，不固定 CAR 最终的恢复策略。Demo 也可直接接收 `--car-profile`。若已有放置计划，不需要 demo 注入故障，可将原训练命令参数放入 `MEGATRON_ARGS` 数组：
-
-```bash
-python3 ftccl_midware_dcu/scripts/run_megatron_migration.py \
-  --fault-mode --car-profile /path/to/measured-car-profile.json \
-  --plan /path/to/placements.json --run-dir /shared/job/car-run \
-  --master-addr coordinator-host --master-port 30620 \
-  -- "${MEGATRON_ARGS[@]}"
-```
-
-运行目录必须是新的私有目录，并由训练节点和备用节点共享。监督进程继承现有平台环境，仅训练子进程启用 CAR 适配器。不传 `--car-profile` 时保留原有固定策略。仅设置 `FTCCL_HSDP_RECOVERY_STRATEGY=car` 不能替代监督进程及其放置计划、测量输入。
-
-| 选中策略 | 实际执行行为 |
-| --- | --- |
-| Checkpoint | 停止剩余原 worker，在恢复资源上重启所有 rank，从指定 checkpoint 恢复；成本计入重放的样本。 |
-| Bypass | 退出受影响的完整副本集合，保留有效幸存进程，重建通信组并恢复最新已提交状态。 |
-| Migration | 保留幸存进程，仅在通过兼容性检查的备用资源上启动故障 rank，以原 world size 恢复最新已提交状态。 |
-
-### 测量数据与决策记录
-
-Profile 使用 `ftccl.car.profile.v1` schema。`configurations` 以 `car_profile.configuration_id(topology)` 为键，记录完整 `topology`、实测 `throughput`（**样本/秒**）及各策略阶段测量：
-
-| Profile 字段 | 子字段；耗时单位为秒，带宽单位为字节/秒 |
-| --- | --- |
-| `checkpoint` | `restart_seconds`、`bandwidth_bytes_per_second`、`init_seconds` |
-| `bypass` | `reconfigure_seconds`、`adapt_seconds` |
-| `migration` | `allocate_seconds`、`bandwidth_bytes_per_second`、`join_seconds`、`adapt_seconds` |
-
-使用 `ready.<rank>.json` 或 `car.profile.json` 中实际输出的拓扑/工作负载对象；bypass 需要对应缩容后的 world size 和优化器实例数。可用 `CostModel.observe_training(topology, samples, seconds)` 和 `CostModel.observe_recovery(strategy, topology, phases)` 构造或更新测量，再用 `CostModel.to_dict()` 序列化。测量必须来自同一执行路径和工作负载，不能填入任意示例常数。传输字节数、剩余样本和重放样本在故障时从实际提交状态计算，不沿用旧 profile 的状态大小。
-
-无故障测量（demo 加 `--no-kill`）可输入空 profile：`{"schema":"ftccl.car.profile.v1","configurations":{}}`。它只记录当前配置吞吐量，**不会**生成未执行配置的吞吐量或未知恢复阶段耗时；自适应故障运行前需通过 profiling 补齐这些字段。多个策略可行却缺少测量时明确报错，不伪造成本，也不把缺少 profiling 当作物理不可行；只有一个策略可行时无需成本比较。
-
-`car.decision.json` 记录故障代次、物理故障 rank、有效 rank、恢复点、可行性上下文与成本。`car.profile.json` 保存更新后的实测吞吐量和恢复耗时，不覆盖输入 profile。`restored.*.json`、`progress.*.json` 和 `result.json` 用于核验恢复状态、进程身份和后续进度。训练吞吐量测量排除 CAR 状态发布等待；恢复后首个迭代不用于稳态吞吐量更新。
-
-### 当前适配范围
-
-沿用现有 DP/HSDP 迁移限制：单次计划内的非协调 rank 故障，TP/PP/CP/EP=1，确定性数据加载。CAR 保持全局 batch 和样本目标；缩容后无法形成整数微批次时，bypass 不可行。模型和优化器分片必须能由完整副本恢复，备用设备须通过设备/软件兼容性与作业 rendezvous 检查。
-
-当前 CAR 适配器使用原生 RCCL 中止和重建恢复通信组。从指定 checkpoint 迭代起，每次提交都同步写入完整运行时状态到 `iteration.<N>/`。首份快照作为 checkpoint 回滚点，后续快照提供最新提交的原地恢复状态。这种磁盘支持的实现有额外 I/O 和存储开销，**不代表**纯内存恢复或论文性能；快照会保留，运行前需预留足够空间。CAR 可能缩容，因此不能使用固定 rank 的 `--verify-state` 观察器及迁移状态比较 E2E。
-
-CAR 提供不启动训练的单元、协议和已安装 wrapper 测试；真实 DCU 训练恢复与性能仍需单独验证，才能声明论文规模结果。已有 bypass/migration 验证不能自动作为 CAR 的验证结论。
+`--car-profile` 使用目标工作负载的测量数据启用 CAR。运行目录中的
+`car.decision.json` 记录所选策略，`car.profile.json` 记录更新后的测量数据。
 
 ## 运行训练示例
 
