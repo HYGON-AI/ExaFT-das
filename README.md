@@ -14,16 +14,36 @@ worker processes unchanged. DP and HSDP use the same training launchers.
 ## Repository structure
 
 ```text
-custom-rccl-dtk-26.04/  RCCL implementation with FTCCL extensions
-ftccl_midware_dcu/      DCU middleware, recovery runtime, launchers, and tests
-Megatron-LM/            Megatron-LM used by the artifact
-jobs/                   Cluster-specific experiment wrappers
-datatest/               Communication and recovery benchmarks
-env.sh                  Runtime environment configuration
+FTCCL/
+├── custom-rccl-dtk-26.04/     DCU/RCCL backend with FTCCL extensions
+├── ftccl_midware_dcu/
+│   ├── src/                     HIP/RCCL native interposer source
+│   ├── python/
+│   │   ├── dcu_megatron/        DCU Megatron import compatibility layer
+│   │   └── ftccl_megatron_patch/ Bypass, migration, snapshot, and CAR runtime
+│   ├── scripts/                 Demo, E2E, supervisor, allocation, and control entries
+│   ├── tests/                   Unit/protocol/launcher tests and C++ smoke sources
+│   └── experiments/             Recovery stress-matrix entry
+├── datatest/                   Measurement wrappers and result summarizer
+├── ftccl_lib/                  CUDA/NCCL FTCCL backend
+├── ftccl_midware/              CUDA/NCCL middleware counterpart
+├── env.sh                      Repository paths and common FTCCL runtime flags
+├── README.md                   English build and usage guide
+└── README.zh-CN.md             Chinese build and usage guide
 ```
 
-The `ftccl_lib/` and `ftccl_midware/` directories contain the CUDA/NCCL version
-and are not used by the DCU workflow described below.
+The DCU path is `custom-rccl-dtk-26.04/` plus `ftccl_midware_dcu/`. The former
+implements the modified collective backend, survivor-topology APIs, and CCL-D
+metrics. The latter attaches the native interposer and Python recovery runtime
+to Megatron workers, and provides Bypass, migration, and CAR launch/control
+paths. `datatest/` invokes those public launchers to collect reproducible timing
+records; generated output goes to ignored run/result directories.
+
+`ftccl_lib/` and `ftccl_midware/` are the separate CUDA/NCCL implementation and
+do not participate in the DCU build commands below. Megatron-LM is an external
+dependency and is intentionally not vendored. A local `Megatron-LM/` checkout
+and generated `build*`, `runs/`, and `datatest/result/` directories are ignored
+and are not part of the repository.
 
 ## Installation and integration
 
@@ -45,28 +65,41 @@ the commands below; a generic CUDA or CPU PyTorch wheel is not a substitute.
 | Python | Repository minimum: 3.10; reference environment: 3.11.9. Python development headers are needed for C++ extensions. |
 | MPI | OpenMPI with development headers and `mpicxx`; reference environment: OpenMPI 5.0.3. Use the same MPI installation for build and launch. |
 | Build tools | CMake >= 3.18, Make, Git, a C++17 compiler and `hipcc`. RCCL also needs `rocm-cmake`; supply it through the platform/CMake prefix or allow the build's dependency download. |
-| Megatron | Use this checkout's `Megatron-LM/`, whose Core version is 0.15.0. Do not replace it with an unrelated PyPI or upstream checkout. |
+| Megatron | External DCU-compatible Megatron-LM based on Megatron Core 0.15.0. The upstream `core_v0.15.0` tag is the source baseline; the checkout must also support the selected DTK/PyTorch stack. |
 
 Reference versions identify an available software stack, not a guarantee for
 every device, driver or parallel topology. Obtain DCU binary packages from
 your platform provider; no public wheel URL is assumed here.
 
-Clone the repository, select the DCU branch and retain its absolute paths:
+Clone FTCCL and the external Megatron source, then retain both absolute paths:
 
 ```bash
-git clone https://gitee.com/niheartent/ftccl.git
-cd ftccl
-git switch lxc-dcu
+git clone https://github.com/Orange-Lv/FTCCL.git
+cd FTCCL
 export FTCCL_ROOT="$PWD"
+
+# Source baseline. A DCU deployment may replace this checkout with the
+# platform provider's Core-0.15.0-compatible port at the same path.
+git clone --branch core_v0.15.0 --depth 1 \
+  https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
 export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
-export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 ```
 
-The checked-in `env.sh` is a site-configuration example, not a portable
-environment installer. For the supplied demo/E2E scripts, adapt its module,
-library and network settings to your site before sourcing it; those scripts
-source it again. For attachment to an existing job, keep your working platform
-environment instead. Do not preload the FTCCL libraries during installation.
+FTCCL never modifies the external Megatron checkout during installation.
+Unmodified upstream Megatron is CUDA-oriented; on DCU, use a port that disables
+or replaces CUDA-only build paths, including the inference unified-memory
+extension. The reference DCU port accepts
+`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1`. Set that variable only when the chosen
+port implements it. The FTCCL compatibility layer handles the legacy fused
+kernel path after it is loaded, but it does not turn an arbitrary CUDA build of
+Megatron, Transformer Engine, or FlashAttention into a DCU build.
+
+The checked-in `env.sh` configures repository-local library paths and required
+FTCCL collective settings; it is not a platform installer. Activate the site's
+DCU/DTK, Python and MPI environment first, and keep network interfaces, device
+visibility and vendor network plugins in the site or scheduler configuration.
+The supplied demo/E2E scripts source `env.sh` again. Do not preload the FTCCL
+middleware during installation.
 
 Set `ROCM_PATH` to your DTK/ROCm prefix and `HIP_PATH` to its HIP installation
 prefix. Put their compilers/libraries and your MPI installation on the
@@ -89,13 +122,12 @@ Across nodes, use the same absolute repository/library/Python paths and
 shared writable synchronization/run directories. Configure worker SSH access,
 rank-0 rendezvous address, hostname resolution and free ports before launching.
 An explicit hostfile describes an existing allocation; the shared launcher
-can also use an active Slurm allocation. See the separate Slurm checkpoint
-wrapper below if submission is needed.
+can also use an active Slurm allocation.
 
 ### 2. Install Python dependencies
 
 In the activated DCU Python environment, install the base training/build
-dependencies and this checkout's Megatron Core. `--no-deps` prevents the
+dependencies and the external Megatron Core checkout. `--no-deps` prevents the
 Megatron installation from replacing the platform's PyTorch. The Python 3
 used by `pip`, `pybind11` and the compiler must be the same environment.
 
@@ -123,10 +155,9 @@ python3 -m pip install pytest
 The first line is for real-data/tokenizer workflows, the second for checkpoint
 backends that require TensorStore, and the third for repository tests. The
 small `local`-transformer examples use mock data and do not require Transformer
-Engine. The Llama 70B/405B scripts request Transformer Engine and FlashAttention;
-install DCU-compatible builds matching your PyTorch/DTK before using those
-paths. Likewise, compiled PyTorch/Triton paths require the platform-compatible
-Triton stack; installing an arbitrary CUDA wheel is not a portability fix.
+Engine. Production model configurations may require Transformer Engine,
+FlashAttention, and Triton; install DCU-compatible builds matching the selected
+PyTorch/DTK stack. Installing arbitrary CUDA wheels is not a portability fix.
 
 ### 3. Build the RCCL backend and middleware
 
@@ -168,8 +199,9 @@ abort/recreation and does not preload the bypass interposer.
 layer for legacy DCU Megatron imports. It has no separate native build or
 `pip install dcu_megatron` step. It disables the legacy CUDA fused-kernel build
 by default; this does not build Transformer Engine, FlashAttention or other
-optional extensions. `MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1` separately skips
-Megatron's CUDA unified-memory extension build on the DCU path.
+optional extensions. On a DCU Megatron port that implements it,
+`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1` separately skips Megatron's CUDA
+unified-memory extension build.
 
 Both `ftccl_midware_dcu/python` and `Megatron-LM` must be on `PYTHONPATH` before
 the training Python process starts. The helper in the next step does this.
@@ -634,128 +666,50 @@ network plugin, change model arguments, or set a device mask. Source it only
 in bypass training workers, not a migration or MPI supervisor. See the
 existing-job integration section for the primary usage.
 
-## Llama training and checkpoint validation scripts
+## External Megatron build and launch
 
-The retained scripts in `Megatron-LM/examples/llama/` provide training launchers
-and checkpoint save/load checks. Checkpoint restart is a baseline, not a test
-of FTCCL survivor recovery or migration.
+This repository does not ship Megatron model launchers or model-specific
+checkpoint wrappers. Compile/install the external checkout as described in
+steps 1 and 2, keep its original model, data, topology, checkpoint, scheduler,
+and binding arguments, and add FTCCL only at the worker boundary described in
+step 5. Checkpoint restart is a baseline, not a test of FTCCL survivor recovery
+or migration.
 
-| Script | Role and current validation scope |
-| --- | --- |
-| `run_ckpt_benchmark.sh` | Slurm wrapper selecting a model launcher. Requires `--partition` and `--nodes`; accepts `--model`, `--parallel-mode`, `--ckpt-mode`, and `--checkpoint_path`. `--` forwards model arguments. `--dry-run` writes and prints a job script without submitting; `--submit` allocates resources and starts training. |
-| `run_llama70B.sh` | MPI launcher: `<hostfile> <node_num> [training options]`; forwards checkpoint and topology options to `train_llama70B.sh`. |
-| `train_llama70B.sh` | Worker entry: `<master_host> <master_port> [options]`, with ranks supplied by MPI. Implements `--ckpt-mode=none|save|load`, DP/HSDP, checkpoint format and optimizer/RNG options. |
-| `run_llama405B.sh` | MPI launcher with the same hostfile/node-count interface, forwarding options to `train_llama405B.sh`. Requires a model-sized allocation. |
-| `train_llama405B.sh` | 405B worker with DP/HSDP and checkpoint save/load options. Do not assume every 70B-specific option is implemented here. |
-| `run_llama8B.sh` | Existing 8B training launcher. It does not forward the general checkpoint options supported by the 70B/405B launchers. |
-| `train_llama8B.sh` | 8B training worker; checkpoint save/load is not enabled. Use the 70B/405B checkpoint-capable entries for save/load validation. |
-| `run_dp_ftccl.sh` | Legacy DP wrapper referencing the removed `scripts/run_megatron_real_kill_demo.py`. Not a current validation entry; use the shared DP/HSDP bypass scripts documented above. |
-| `train_dp_ftccl.sh` | Legacy DP training worker. Does not wire checkpoint save/load; retained separately from the current shared DP/HSDP workflow. |
-| `launch_with_binding.sh` | Worker device/NUMA binding helper: `<local_rank> <command> [args...]`. Hardcodes an eight-device order and NUMA map; it is not hardware-independent. |
+### Non-training build verification
 
-### Prerequisites and non-training checks
-
-Activate a compatible Python/DTK/MPI environment before launching. The
-launchers inherit `PATH` and `LD_LIBRARY_PATH`; they do not activate a named
-Conda environment or load a private installation path. The 70B/405B workers
-require Transformer Engine and FlashAttention. Repository and worker paths
-are derived from the script location, so every node needs the checkout at
-the same absolute path.
-
-| Setting | Meaning |
-| --- | --- |
-| `LLAMA_ENV_SH` | Optional absolute path to a site environment script. Loaded in the MPI launcher and each worker, and in generated Slurm jobs. Leave unset to inherit the configured environment. Keep it safe to source more than once. |
-| `LLAMA_DATA_PATH`, `LLAMA_TOKENIZER_PATH` | Dataset prefix and tokenizer directory. Both default to `MOCK` for functional checks; set both for real-data runs. |
-| `LLAMA_LOG_DIR` | Log directory for the 8B/70B/405B MPI launchers; defaults to `examples/llama/logs`. |
-| `LLAMA_LAUNCH_WITH_BINDING` | Optional absolute path to a binding wrapper accepting `<local_rank> <command> [args...]`. The bundled default uses a fixed eight-device/NUMA layout; provide a wrapper matching your allocation when that layout is inappropriate. |
-| `FTCCL_ROOT` | Optional root override for Slurm run outputs and the legacy DP wrapper; otherwise inferred from the checkout. |
-
-For example, configure a shared site environment and real data only when
-needed (replace these illustrative paths with your installation):
+Verify the external checkout and both FTCCL libraries before submitting a job:
 
 ```bash
-export LLAMA_ENV_SH=/shared/config/training-env.sh
-export LLAMA_DATA_PATH=/shared/data/train_text_document
-export LLAMA_TOKENIZER_PATH=/shared/models/tokenizer
-export LLAMA_LAUNCH_WITH_BINDING=/shared/config/bind-worker.sh
+: "${FTCCL_ROOT:?Set FTCCL_ROOT}"
+: "${MEGATRON_HOME:?Set MEGATRON_HOME}"
+test -f "$MEGATRON_HOME/pretrain_gpt.py"
+test -r "$FTCCL_ROOT/custom-rccl-dtk-26.04/build_lxc/librccl.so"
+test -r "$FTCCL_ROOT/ftccl_midware_dcu/build_lxc_hip/libftccl_midware.so"
+
+FTCCL_ENABLE=0 \
+PYTHONPATH="$FTCCL_ROOT/ftccl_midware_dcu/python:$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
+python3 -c 'import megatron, dcu_megatron, ftccl_megatron_patch; print("FTCCL_IMPORT_PASS")'
 ```
 
-These training scripts do not automatically enable FTCCL; use the existing-job
-integration instructions when attaching its recovery runtime. The Slurm
-template requests `dcu:8` per node; check that resource convention against
-your scheduler, or use the MPI hostfile launcher for an existing allocation.
+This check does not allocate devices, initialize a process group, or start
+training. Import success alone does not prove that a model, optional extension,
+or recovery topology works on the selected DCU platform.
 
-From the repository root, the following only parses Shell syntax and prints
-help; it does not submit a job or run training:
+### Checkpoint validation
 
-```bash
-(
-  set -e
-  for script in Megatron-LM/examples/llama/*.sh; do
-    bash -n "$script"
-  done
-  bash Megatron-LM/examples/llama/run_ckpt_benchmark.sh --help
-)
-```
+Use the external Megatron checkout's checkpoint options and launchers. A valid
+save/load check keeps the checkpoint path, model, parallelism, optimizer, and
+RNG configuration identical; verifies all expected shards and metadata; loads
+the same path in a separate run; and completes a later training iteration on
+every rank. Compare against a matched uninterrupted run when claiming numerical
+restart equivalence.
 
-Syntax/help checks do not validate imports, devices, checkpoint contents or
-recovery. Even `--dry-run` creates a directory and job file under the wrapper's
-configured root; it is not a read-only check.
-
-### Save, load and resume validation
-
-The following runs a checkpoint save followed by a separate load/resume job.
-Start in the repository root with the environment and binding configured as
-above. These commands start training. Set `HOSTFILE` to an
-absolute allocation hostfile and `NODES` to its selected node count. Preserve a
-working model/topology/batch configuration in `CKPT_ARGS`; the options below
-select the DP checkpoint baseline. Without model overrides the launcher uses
-70B defaults, so the allocation must fit that model and topology. Hostfile
-slots must be uniform, and batch size must be compatible with the DP size.
-
-```bash
-cd Megatron-LM/examples/llama
-: "${HOSTFILE:?Set an absolute allocation hostfile}"
-: "${NODES:?Set the allocated node count}"
-CKPT_RUN_ROOT=$(mktemp -d "$PWD/ckpt-validation.XXXXXX")
-CKPT_PATH="$CKPT_RUN_ROOT/checkpoint"
-CKPT_ARGS=(
-  --parallel-mode=dp --ckpt-format=torch_dist
-  --eval-iters=0 --eval-interval=1000000
-)
-
-LLAMA_LOG_DIR="$CKPT_RUN_ROOT/save-logs" \
-  bash run_llama70B.sh "$HOSTFILE" "$NODES" "${CKPT_ARGS[@]}" \
-  --checkpoint_path="$CKPT_PATH" --ckpt-mode=save \
-  --train-iters=2 --save-interval=2 && \
-LLAMA_LOG_DIR="$CKPT_RUN_ROOT/load-logs" \
-  bash run_llama70B.sh "$HOSTFILE" "$NODES" "${CKPT_ARGS[@]}" \
-  --checkpoint_path="$CKPT_PATH" --ckpt-mode=load --train-iters=3
-```
-
-Both runs must use the same shared checkpoint path, model, parallelism and
-optimizer configuration. Loading restores the saved iteration counter: after
-saving iteration 2, `--train-iters=3` requests a subsequent iteration, not three
-additional iterations. Do not delete the saved checkpoint between runs.
-For HSDP, configure the supported FSDP format, sharding strategy and
-`--num-distributed-optimizer-instances` consistently in both runs. When using
-the 70B `torch` format, retain `--use-dist-ckpt` (the current 70B worker enables
-it by default for that format). Do not blindly copy these settings to 405B.
-
-Accept a save/load check only when logs show `successfully saved checkpoint`
-at the requested iteration, all expected checkpoint shards/metadata exist,
-and the second run reports `successfully loaded checkpoint` from that exact
-path and completes a later training iteration without rank errors. An exit
-code, a created directory or a load message alone is insufficient. Compare
-post-load loss/state with a matched uninterrupted control if claiming
-numerical restart equivalence.
-
-For full-state checkpoint cost comparisons, save and restore optimizer and
-RNG state, and keep fully parallel checkpoint save enabled. Do not add
-`--no-save-optim`, `--no-load-optim`, `--no-save-rng`, `--no-load-rng` or
-`--no-ckpt-fully-parallel-save` to only one side of a comparison. Record the
-model, allocation, format, checkpoint size and save/load timing; these checks
-do not establish fault-recovery latency or paper-scale performance by themselves.
+For full-state cost comparisons, save and restore optimizer and RNG state and
+keep fully parallel checkpoint save enabled. Do not apply `--no-save-optim`,
+`--no-load-optim`, `--no-save-rng`, `--no-load-rng`, or
+`--no-ckpt-fully-parallel-save` to only one side. Record the exact external
+Megatron commit, model, allocation, format, checkpoint size, and save/load
+timing. These checks do not establish FTCCL recovery latency by themselves.
 
 ## Tests
 
@@ -763,12 +717,10 @@ Run the targeted recovery and launcher regression tests inside the DCU runtime:
 
 ```bash
 source env.sh
-export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 cd ftccl_midware_dcu
 
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q \
   tests/test_runtime_environment.py \
-  tests/test_llama_launch_paths.py \
   tests/test_hsdp_recovery_state.py \
   tests/test_hsdp_runtime_dispatch.py \
   tests/test_hsdp_real_kill_launcher.py \
@@ -784,7 +736,7 @@ file-coordination protocol, launch environment and installed pretrain wrapper
 (device/model operations are replaced with test doubles):
 
 ```bash
-FTCCL_ENABLE=0 MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1 \
+FTCCL_ENABLE=0 \
   PYTHONPATH="$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q tests/test_car*.py
 ```
@@ -821,5 +773,6 @@ functional checks, not paper-scale performance results.
 
 ## License
 
-The bundled RCCL and Megatron-LM components retain their respective upstream
-licenses. See `custom-rccl-dtk-26.04/LICENSE.txt` and `Megatron-LM/LICENSE`.
+The retained RCCL/NCCL source components keep their upstream license files,
+including `custom-rccl-dtk-26.04/LICENSE.txt` and `ftccl_lib/LICENSE.txt`.
+The external Megatron checkout is governed by its own upstream license.

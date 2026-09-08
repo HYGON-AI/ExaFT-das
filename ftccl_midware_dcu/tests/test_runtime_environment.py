@@ -96,9 +96,12 @@ def test_disabled_python_startup_does_not_import_megatron(clean_env):
     assert "failed to install" not in result.stderr
 
 
-def test_enabled_startup_finds_adapter_and_megatron_outside_repository(clean_env, tmp_path):
+def test_enabled_startup_finds_adapter_and_configured_megatron(clean_env, tmp_path):
+    megatron_home = os.environ.get("MEGATRON_HOME")
+    if not megatron_home:
+        pytest.skip("MEGATRON_HOME is required for the external Megatron integration test")
     env = dict(os.environ, FTCCL_ROOT=str(ROOT.parent),
-               MEGATRON_HOME=str(ROOT.parent / "Megatron-LM"),
+               MEGATRON_HOME=megatron_home,
                FTCCL_ENABLE="1", MEGATRON_SKIP_UNIFIED_MEMORY_BUILD="1")
     code = "from ftccl_megatron_patch.runtime import RUNTIME; assert RUNTIME.installed; print('ATTACH_PASS')"
     result = subprocess.run(["bash", "-c", 'source "$1"; exec "$2" -c "$3"',

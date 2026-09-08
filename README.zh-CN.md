@@ -9,15 +9,32 @@ DCU 版本提供两条恢复路径：**Bypass（旁路）**移除受故障影响
 ## 仓库结构
 
 ```text
-custom-rccl-dtk-26.04/  包含 FTCCL 扩展的 RCCL 实现
-ftccl_midware_dcu/      DCU 中间件、恢复运行时、启动脚本和测试
-Megatron-LM/            本项目使用的 Megatron-LM
-jobs/                   面向特定集群的实验封装脚本
-datatest/               通信与恢复基准测试
-env.sh                  运行环境配置
+FTCCL/
+├── custom-rccl-dtk-26.04/     包含 FTCCL 扩展的 DCU/RCCL 后端
+├── ftccl_midware_dcu/
+│   ├── src/                     HIP/RCCL 原生拦截层源码
+│   ├── python/
+│   │   ├── dcu_megatron/        DCU Megatron 导入兼容层
+│   │   └── ftccl_megatron_patch/ Bypass、迁移、快照和 CAR 运行时
+│   ├── scripts/                 Demo、E2E、监督、资源分配和控制入口
+│   ├── tests/                   单元/协议/启动器测试与 C++ 通信冒烟源码
+│   └── experiments/             恢复压力矩阵入口
+├── datatest/                   测量封装和结果汇总器
+├── ftccl_lib/                  CUDA/NCCL 版 FTCCL 后端
+├── ftccl_midware/              CUDA/NCCL 版中间件
+├── env.sh                      仓库路径与 FTCCL 通用运行开关
+├── README.md                   英文编译与使用说明
+└── README.zh-CN.md             中文编译与使用说明
 ```
 
-`ftccl_lib/` 和 `ftccl_midware/` 是 CUDA/NCCL 版本，不用于下文的 DCU 工作流。
+DCU 主路径由 `custom-rccl-dtk-26.04/` 和 `ftccl_midware_dcu/` 组成。前者实现
+修改后的集合通信后端、survivor-topology API 和 CCL-D 指标；后者将原生拦截层和
+Python 恢复运行时接入 Megatron worker，并提供 Bypass、迁移和 CAR 的启动/控制路径。
+`datatest/` 通过这些公开启动器收集可复现的耗时记录，生成结果写入被忽略的运行/结果目录。
+
+`ftccl_lib/` 和 `ftccl_midware/` 是独立的 CUDA/NCCL 实现，不参与下文 DCU
+编译命令。Megatron-LM 是外部依赖，本仓库有意不内置。本地 `Megatron-LM/` checkout
+及生成的 `build*`、`runs/`、`datatest/result/` 目录均被忽略，不属于仓库内容。
 
 ## 安装与接入
 
@@ -34,22 +51,35 @@ env.sh                  运行环境配置
 | Python | 仓库要求至少 3.10；参考环境为 3.11.9。编译 C++ 扩展还需要 Python 开发头文件。 |
 | MPI | OpenMPI 及其开发头文件、`mpicxx`；参考环境为 OpenMPI 5.0.3。编译和启动应使用同一套 MPI。 |
 | 构建工具 | CMake >= 3.18、Make、Git、C++17 编译器和 `hipcc`。RCCL 还需要 `rocm-cmake`，可通过平台/CMake 搜索路径提供，或允许构建过程下载该依赖。 |
-| Megatron | 使用本仓库的 `Megatron-LM/`，其 Core 版本为 0.15.0；不要替换成无关的 PyPI 包或上游 checkout。 |
+| Megatron | 外部、兼容 DCU 的 Megatron-LM，基于 Megatron Core 0.15.0。上游 `core_v0.15.0` tag 是源码基线，实际 checkout 还必须支持所选 DTK/PyTorch 环境。 |
 
 参考版本用于标识一套现有软件环境，不代表任意设备、驱动和并行拓扑的兼容保证。DCU 二进制包应从平台提供方获取，这里不假设存在通用的公开 wheel 下载地址。
 
-克隆仓库、切换到 DCU 分支，并保留绝对路径：
+克隆 FTCCL 和外部 Megatron 源码，并保留两者的绝对路径：
 
 ```bash
-git clone https://gitee.com/niheartent/ftccl.git
-cd ftccl
-git switch lxc-dcu
+git clone https://github.com/Orange-Lv/FTCCL.git
+cd FTCCL
 export FTCCL_ROOT="$PWD"
+
+# 源码基线。DCU 部署可将该 checkout 替换为平台提供的、
+# 兼容 Core 0.15.0 的版本，但保持路径不变。
+git clone --branch core_v0.15.0 --depth 1 \
+  https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
 export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
-export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 ```
 
-仓库中的 `env.sh` 是站点配置示例，不是通用环境安装器。使用配套 demo/E2E 时，需先按实际平台调整其中的模块、动态库和网卡配置，再加载；这些脚本会重复加载它。接入已有训练任务时，可沿用原本可用的平台环境。安装阶段不要预加载 FTCCL 动态库。
+FTCCL 安装过程不会修改外部 Megatron checkout。未修改的上游 Megatron 面向
+CUDA；在 DCU 上应使用已禁用或替换 CUDA 专用编译路径的适配版，包括推理
+unified-memory 扩展。参考 DCU 适配版接受
+`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1`；只有所选适配版实现了该开关时才设置。
+FTCCL 兼容层加载后会处理旧 fused-kernel 路径，但不会将任意 CUDA 版的
+Megatron、Transformer Engine 或 FlashAttention 自动转换为 DCU 版本。
+
+仓库中的 `env.sh` 配置仓库内动态库路径和 FTCCL 必需的集合通信开关，不是平台
+安装器。应先激活站点的 DCU/DTK、Python 和 MPI 环境，网卡、设备可见性及厂商网络插件保留在
+站点或调度器配置中。配套 demo/E2E 会重复加载 `env.sh`。安装阶段不要预加载 FTCCL
+中间件。
 
 将 `ROCM_PATH` 设置为 DTK/ROCm 安装前缀，`HIP_PATH` 设置为 HIP 安装前缀，并将相应编译器、动态库和 MPI 加入环境搜索路径。根据平台工具报告的架构设置 `GPU_TARGETS`，例如实际的 `gfx...` 标识；多个目标用分号分隔。不要假设源码默认的 `gfx936` 就是当前设备架构。
 
@@ -63,11 +93,11 @@ hipcc --version
 mpirun --version
 ```
 
-跨节点时，仓库、动态库和 Python 环境需位于相同绝对路径，同步目录和运行目录应共享且可写。启动前配置 worker SSH 访问、rank 0 rendezvous 地址、主机名解析和空闲端口。显式 hostfile 描述已有资源分配，共用启动器也可读取有效 Slurm 分配；如需提交作业，可使用后文单独介绍的 Slurm checkpoint 封装。
+跨节点时，仓库、动态库和 Python 环境需位于相同绝对路径，同步目录和运行目录应共享且可写。启动前配置 worker SSH 访问、rank 0 rendezvous 地址、主机名解析和空闲端口。显式 hostfile 描述已有资源分配，共用启动器也可读取有效 Slurm 分配。
 
 ### 2. 安装 Python 依赖
 
-在已激活的 DCU Python 环境中安装基础训练/构建依赖及本仓库的 Megatron Core。`--no-deps` 用于防止安装 Megatron 时替换平台提供的 PyTorch。`pip`、`pybind11` 和编译时使用的 Python 3 必须属于同一环境。
+在已激活的 DCU Python 环境中安装基础训练/构建依赖及外部 Megatron Core checkout。`--no-deps` 用于防止安装 Megatron 时替换平台提供的 PyTorch。`pip`、`pybind11` 和编译时使用的 Python 3 必须属于同一环境。
 
 ```bash
 python3 -m pip install \
@@ -86,7 +116,7 @@ python3 -m pip install 'tensorstore!=0.1.46,!=0.1.72'
 python3 -m pip install pytest
 ```
 
-第一行用于真实数据/tokenizer 流程，第二行用于依赖 TensorStore 的 checkpoint 后端，第三行用于仓库测试。小型 `local` Transformer 示例使用模拟数据，不要求 Transformer Engine。Llama 70B/405B 脚本要求 Transformer Engine 和 FlashAttention，使用前应安装与 PyTorch/DTK 匹配的 DCU 构建。启用 PyTorch/Triton 编译路径时，同样需要平台兼容的 Triton；安装任意 CUDA wheel 不能解决平台兼容问题。
+第一行用于真实数据/tokenizer 流程，第二行用于依赖 TensorStore 的 checkpoint 后端，第三行用于仓库测试。小型 `local` Transformer 示例使用模拟数据，不要求 Transformer Engine。生产模型配置可能需要 Transformer Engine、FlashAttention 和 Triton；使用前应安装与 PyTorch/DTK 匹配的 DCU 构建。安装任意 CUDA wheel 不能解决平台兼容问题。
 
 ### 3. 编译 RCCL 后端与中间件
 
@@ -120,7 +150,7 @@ cmake --build ftccl_midware_dcu/build_lxc_hip -j "$(nproc)"
 
 ### 4. 加载 Python 适配层
 
-`ftccl_midware_dcu/python/dcu_megatron/` 是仓库自带的 Python 兼容层，用于兼容旧 DCU Megatron 导入路径，不需要单独编译，也不需要执行 `pip install dcu_megatron`。它默认关闭旧 CUDA fused-kernel 构建，但不负责构建 Transformer Engine、FlashAttention 或其他可选扩展。`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1` 则单独用于跳过 DCU 路径上的 Megatron CUDA unified-memory 扩展构建。
+`ftccl_midware_dcu/python/dcu_megatron/` 是仓库自带的 Python 兼容层，用于兼容旧 DCU Megatron 导入路径，不需要单独编译，也不需要执行 `pip install dcu_megatron`。它默认关闭旧 CUDA fused-kernel 构建，但不负责构建 Transformer Engine、FlashAttention 或其他可选扩展。对于实现了对应开关的 DCU Megatron 适配版，`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1` 可单独跳过 Megatron CUDA unified-memory 扩展构建。
 
 训练 Python 启动前，`ftccl_midware_dcu/python` 和 `Megatron-LM` 都应加入 `PYTHONPATH`；下一步的环境辅助脚本会完成该配置。Python 随后发现 `sitecustomize.py`，在启用时安装 `ftccl_megatron_patch`；训练入口中的 `dcu_megatron.megatron_adaptor` 则由仓库内兼容包提供。
 
@@ -427,89 +457,43 @@ python3 ftccl_midware_dcu/scripts/ftccl_bypassctl.py \
 
 `megatron_env.sh` 默认使用 `build_lxc`/`build_lxc_hip` 布局，支持前文的公共动态库路径。它不加载 `env.sh`、不选择网络插件、不改变模型参数，也不设置设备掩码。只在 bypass 训练 worker 中加载，不应向迁移或 MPI 监督进程加载。主要用法见“接入现有训练任务”。
 
-## Llama 训练与 checkpoint 验证脚本
+## 外部 Megatron 编译与启动
 
-`Megatron-LM/examples/llama/` 提供以下训练入口和 checkpoint 保存/加载脚本。Checkpoint 重启用于基线验证，不等同于 FTCCL 幸存进程恢复或迁移验证。
+本仓库不提供 Megatron 模型启动脚本或模型专用 checkpoint 封装。按第 1、2 步
+编译/安装外部 checkout，保留其原有模型、数据、并行拓扑、checkpoint、调度器和
+绑定参数，只在第 5 步说明的 worker 边界加载 FTCCL。Checkpoint 重启是基线，不等同于
+FTCCL 幸存进程恢复或迁移验证。
 
-| 脚本 | 作用与当前验证范围 |
-| --- | --- |
-| `run_ckpt_benchmark.sh` | Slurm 封装，选择模型启动器。必须指定 `--partition`、`--nodes`；支持 `--model`、`--parallel-mode`、`--ckpt-mode`、`--checkpoint_path`，通过 `--` 透传模型参数。`--dry-run` 写出并打印作业脚本但不提交；`--submit` 申请资源并启动训练。 |
-| `run_llama70B.sh` | MPI 启动器：`<hostfile> <node_num> [训练选项]`；向 `train_llama70B.sh` 传递 checkpoint 和并行拓扑参数。 |
-| `train_llama70B.sh` | Worker 入口：`<master_host> <master_port> [选项]`，rank 由 MPI 提供。实现 `--ckpt-mode=none|save|load`、DP/HSDP、checkpoint 格式及优化器/RNG 选项。 |
-| `run_llama405B.sh` | 使用相同 hostfile/节点数接口的 MPI 启动器，向 `train_llama405B.sh` 透传参数。需要容纳该模型的资源分配。 |
-| `train_llama405B.sh` | 405B worker，支持 DP/HSDP 和 checkpoint 保存/加载；不能假设它实现了全部 70B 专用选项。 |
-| `run_llama8B.sh` | 现有 8B 训练启动器，未透传 70B/405B 启动器支持的通用 checkpoint 参数。 |
-| `train_llama8B.sh` | 8B 训练 worker，未启用 checkpoint 保存/加载。保存/加载验证请使用具备该能力的 70B/405B 入口。 |
-| `run_dp_ftccl.sh` | 旧 DP 封装，引用已删除的 `scripts/run_megatron_real_kill_demo.py`。不能作为当前验证入口；请使用前文 DP/HSDP 共用的 bypass 脚本。 |
-| `train_dp_ftccl.sh` | 旧 DP 训练 worker，未接通 checkpoint 保存/加载；与当前 DP/HSDP 共用流程分开保留。 |
-| `launch_with_binding.sh` | Worker 设备/NUMA 绑定辅助脚本：`<local_rank> <命令> [参数...]`。写死八设备顺序与 NUMA 映射，不是硬件无关入口。 |
+### 不启动训练的编译验证
 
-### 前置条件与不启动训练的检查
-
-启动前激活兼容的 Python/DTK/MPI 环境。启动器继承 `PATH` 和 `LD_LIBRARY_PATH`，不激活指定名称的 Conda 环境，也不加载私有安装路径。70B/405B worker 需要 Transformer Engine 和 FlashAttention。仓库及 worker 路径从脚本位置推导，各节点应以相同绝对路径访问仓库。
-
-| 配置项 | 含义 |
-| --- | --- |
-| `LLAMA_ENV_SH` | 可选的站点环境脚本绝对路径。在 MPI 启动端、每个 worker 及生成的 Slurm 作业中加载。不设置时继承已配置的环境；脚本应可安全地重复加载。 |
-| `LLAMA_DATA_PATH`、`LLAMA_TOKENIZER_PATH` | 数据集前缀和 tokenizer 目录。均默认 `MOCK`，用于功能检查；使用真实数据时需同时设置两项。 |
-| `LLAMA_LOG_DIR` | 8B/70B/405B MPI 启动器的日志目录，默认为 `examples/llama/logs`。 |
-| `LLAMA_LAUNCH_WITH_BINDING` | 可选的绑定脚本绝对路径，接口为 `<local_rank> <命令> [参数...]`。仓库默认脚本采用固定八设备/NUMA 布局；与资源分配不符时，应提供匹配的绑定脚本。 |
-| `FTCCL_ROOT` | 可选的 Slurm 运行产物和旧 DP 封装根路径覆盖值；不设置时从仓库位置推导。 |
-
-例如，仅在需要时配置共享站点环境和真实数据，以下示意路径需替换为实际安装路径：
+提交作业前，检查外部 Megatron checkout 和两个 FTCCL 动态库：
 
 ```bash
-export LLAMA_ENV_SH=/shared/config/training-env.sh
-export LLAMA_DATA_PATH=/shared/data/train_text_document
-export LLAMA_TOKENIZER_PATH=/shared/models/tokenizer
-export LLAMA_LAUNCH_WITH_BINDING=/shared/config/bind-worker.sh
+: "${FTCCL_ROOT:?Set FTCCL_ROOT}"
+: "${MEGATRON_HOME:?Set MEGATRON_HOME}"
+test -f "$MEGATRON_HOME/pretrain_gpt.py"
+test -r "$FTCCL_ROOT/custom-rccl-dtk-26.04/build_lxc/librccl.so"
+test -r "$FTCCL_ROOT/ftccl_midware_dcu/build_lxc_hip/libftccl_midware.so"
+
+FTCCL_ENABLE=0 \
+PYTHONPATH="$FTCCL_ROOT/ftccl_midware_dcu/python:$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
+python3 -c 'import megatron, dcu_megatron, ftccl_megatron_patch; print("FTCCL_IMPORT_PASS")'
 ```
 
-这些训练脚本不会自动启用 FTCCL；接入恢复运行时请参照前文“接入现有训练任务”。Slurm 模板每节点申请 `dcu:8`，使用前需核对调度器资源命名；对于已有资源分配，也可直接使用 MPI hostfile 启动器。
+该检查不分配设备、不初始化进程组，也不启动训练。导入成功不能单独证明某个模型、
+可选扩展或恢复拓扑已在所选 DCU 平台上可用。
 
-从仓库根目录执行以下命令只检查 Shell 语法和帮助信息，不提交作业、不启动训练：
+### Checkpoint 验证
 
-```bash
-(
-  set -e
-  for script in Megatron-LM/examples/llama/*.sh; do
-    bash -n "$script"
-  done
-  bash Megatron-LM/examples/llama/run_ckpt_benchmark.sh --help
-)
-```
+使用外部 Megatron checkout 自身的 checkpoint 选项和启动器。有效的保存/加载验证必须
+保持 checkpoint 路径、模型、并行拓扑、优化器和 RNG 配置一致；检查全部预期分片和
+元数据；在独立运行中从同一路径加载；并确认所有 rank 完成更后面的训练迭代。如需
+声明数值重启等价，还要与匹配的不中断对照运行比较。
 
-语法/帮助检查不能验证依赖导入、设备、checkpoint 内容或恢复结果。即使 `--dry-run` 也会在封装脚本配置的根路径下创建目录和作业文件，并非只读检查。
-
-### 保存、加载并继续训练的验证
-
-以下先运行 checkpoint 保存，再启动独立的加载/续训任务。从仓库根目录开始，并按前文配置环境和绑定；这些命令会启动训练。将 `HOSTFILE` 设置为资源分配 hostfile 的绝对路径，`NODES` 设置为选用的节点数。在 `CKPT_ARGS` 中保留已有可运行的模型/并行/batch 参数；下方选项用于 DP checkpoint 基线。未覆盖模型参数时，启动器采用 70B 默认配置，资源必须能容纳该模型及拓扑。Hostfile 的 slot 数需一致，batch 需与 DP 大小匹配。
-
-```bash
-cd Megatron-LM/examples/llama
-: "${HOSTFILE:?Set an absolute allocation hostfile}"
-: "${NODES:?Set the allocated node count}"
-CKPT_RUN_ROOT=$(mktemp -d "$PWD/ckpt-validation.XXXXXX")
-CKPT_PATH="$CKPT_RUN_ROOT/checkpoint"
-CKPT_ARGS=(
-  --parallel-mode=dp --ckpt-format=torch_dist
-  --eval-iters=0 --eval-interval=1000000
-)
-
-LLAMA_LOG_DIR="$CKPT_RUN_ROOT/save-logs" \
-  bash run_llama70B.sh "$HOSTFILE" "$NODES" "${CKPT_ARGS[@]}" \
-  --checkpoint_path="$CKPT_PATH" --ckpt-mode=save \
-  --train-iters=2 --save-interval=2 && \
-LLAMA_LOG_DIR="$CKPT_RUN_ROOT/load-logs" \
-  bash run_llama70B.sh "$HOSTFILE" "$NODES" "${CKPT_ARGS[@]}" \
-  --checkpoint_path="$CKPT_PATH" --ckpt-mode=load --train-iters=3
-```
-
-两次运行必须使用同一共享 checkpoint 路径，并保持模型、并行和优化器配置一致。加载会恢复已保存的迭代计数：第 2 次迭代保存后，`--train-iters=3` 表示继续完成后续迭代，而非再训练三次。保存与加载之间不要删除 checkpoint。验证 HSDP 时，两次运行需一致配置受支持的 FSDP 格式、分片策略和 `--num-distributed-optimizer-instances`。70B 使用 `torch` 格式时保留 `--use-dist-ckpt`（当前 70B worker 对该格式默认开启）；不要将这组选项直接照搬到 405B。
-
-验收需同时满足：日志在目标迭代报告 `successfully saved checkpoint`；预期分片及元数据齐全；第二次运行从同一路径报告 `successfully loaded checkpoint`，并成功完成后续训练迭代，所有 rank 均无错误。仅退出码、目录存在或一条加载日志都不足以判定通过。若要声明数值恢复等价，还需与配置一致的不中断对照比较恢复后的 loss/状态。
-
-完整状态 checkpoint 开销对比需保存并恢复优化器和 RNG 状态，保持 fully parallel checkpoint save 开启。不要只在一侧加入 `--no-save-optim`、`--no-load-optim`、`--no-save-rng`、`--no-load-rng` 或 `--no-ckpt-fully-parallel-save`。记录模型、资源分配、格式、checkpoint 大小和保存/加载耗时；这些检查本身不等同于故障恢复延迟或论文规模性能验证。
+完整状态开销对比应保存并恢复优化器和 RNG 状态，且保持 fully parallel checkpoint save
+开启。不要只在对比一侧使用 `--no-save-optim`、`--no-load-optim`、`--no-save-rng`、
+`--no-load-rng` 或 `--no-ckpt-fully-parallel-save`。记录外部 Megatron 的确切 commit、
+模型、资源分配、格式、checkpoint 大小和保存/加载耗时。这些检查本身不能证明 FTCCL 恢复延迟。
 
 ## 测试
 
@@ -517,12 +501,10 @@ LLAMA_LOG_DIR="$CKPT_RUN_ROOT/load-logs" \
 
 ```bash
 source env.sh
-export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 cd ftccl_midware_dcu
 
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q \
   tests/test_runtime_environment.py \
-  tests/test_llama_launch_paths.py \
   tests/test_hsdp_recovery_state.py \
   tests/test_hsdp_runtime_dispatch.py \
   tests/test_hsdp_real_kill_launcher.py \
@@ -536,7 +518,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q \
 CAR 的无训练测试另外覆盖决策、测量、真实文件协调协议、启动环境及已安装的 pretrain wrapper（设备和模型操作使用测试替身）：
 
 ```bash
-FTCCL_ENABLE=0 MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1 \
+FTCCL_ENABLE=0 \
   PYTHONPATH="$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
   PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q tests/test_car*.py
 ```
@@ -557,4 +539,6 @@ Bypass 移除有效的完整副本，重建幸存通信组和训练组，恢复�
 
 ## 许可证
 
-仓库内的 RCCL 和 Megatron-LM 组件保留各自上游许可证，详见 `custom-rccl-dtk-26.04/LICENSE.txt` 和 `Megatron-LM/LICENSE`。
+仓库保留的 RCCL/NCCL 源码组件继续使用各自上游许可证，包括
+`custom-rccl-dtk-26.04/LICENSE.txt` 和 `ftccl_lib/LICENSE.txt`。外部 Megatron
+checkout 适用其自身的上游许可证。

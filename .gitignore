@@ -31,3 +31,13 @@ ftccl_lib/build*
 ftccl_midware/build*
 
 custom-rccl-dtk-26.04/build*
+
+# External dependency and generated experiment artifacts
+/Megatron-LM/
+/jobs/
+/runs/
+/test/
+/datatest/result/
+/ftccl_lib/exp/survivor_collective_ring/runs/
+__pycache__/
+*.py[cod]
