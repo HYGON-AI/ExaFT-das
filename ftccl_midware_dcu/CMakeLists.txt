@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.18)
 
-set(_default_hip_path "$ENV{HIP_PATH}")
+set(_default_hip_path "${HIP_PATH}")
 if(NOT _default_hip_path)
-  set(_default_hip_path "/public/software/compiler/dtk-26.04/hip")
+  set(_default_hip_path "$ENV{HIP_PATH}")
 endif()
 
 find_program(HIPCC_EXECUTABLE
@@ -24,8 +24,11 @@ get_filename_component(FTCCL_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE
 set(RCCL_ROOT "${FTCCL_REPO_ROOT}/custom-rccl-dtk-26.04/build" CACHE PATH "Custom RCCL/FTCCL build prefix")
 set(HIP_PATH "${_default_hip_path}" CACHE PATH "HIP install prefix")
 set(ROCM_PATH "$ENV{ROCM_PATH}" CACHE PATH "ROCm/DTK install prefix")
+if(NOT HIP_PATH)
+  message(FATAL_ERROR "Set HIP_PATH to the HIP installation prefix")
+endif()
 if(NOT ROCM_PATH)
-  set(ROCM_PATH "/public/software/compiler/dtk-26.04")
+  message(FATAL_ERROR "Set ROCM_PATH to the ROCm/DTK installation prefix")
 endif()
 
 find_library(RCCL_LIBRARY

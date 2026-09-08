@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="${FTCCl_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
+repo_root="${FTCCL_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
 
 mode="${FTCCL_E2E_MODE:-no-kill}"
 topology="${FTCCL_E2E_TOPOLOGY:-1111}"

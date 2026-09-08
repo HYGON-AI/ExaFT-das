@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="${FTCCl_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
+repo_root="${FTCCL_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
 source "${repo_root}/env.sh"
 
 strategy="${FTCCL_HSDP_RECOVERY_STRATEGY:-bypass}"
@@ -108,9 +108,9 @@ sync_dir="${sync_root}/${run_id}"
 log_dir="${log_root}/${run_id}"
 mkdir -p "${sync_dir}" "${log_dir}"
 
-export FTCCL_FCCL_LIBRARY="${FTCCL_FCCL_LIBRARY:-${FTCCl_RCCL_HOME}/librccl.so}"
-export FTCCL_MIDWARE_LIBRARY="${FTCCL_MIDWARE_LIBRARY:-${midware_dir}/build_lxc_hip/libftccl_midware.so}"
-export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCl_ROOT}/Megatron-LM}"
+export FTCCL_FCCL_LIBRARY="${FTCCL_FCCL_LIBRARY:-${FTCCL_RCCL_HOME}/librccl.so}"
+export FTCCL_MIDWARE_LIBRARY="${FTCCL_MIDWARE_LIBRARY:-${midware_dir}/build/libftccl_midware.so}"
+export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCL_ROOT}/Megatron-LM}"
 
 echo "FTCCL_MEGATRON_HSDP_MULTINODE job=${SLURM_JOB_ID:-manual} nodes=${SLURM_JOB_NODELIST:-hostfile} world=${world_size} instances=${instances} hostfile=${hostfile} run=${run_id}"
 cat "${hostfile}"

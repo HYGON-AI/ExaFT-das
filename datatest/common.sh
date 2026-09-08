@@ -35,7 +35,7 @@ datatest_run_and_summarize() {
 
   local script_dir
   script_dir="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
-  local repo_root="${FTCCl_ROOT:-$(datatest_repo_root "${script_dir}")}"
+  local repo_root="${FTCCL_ROOT:-$(datatest_repo_root "${script_dir}")}"
   local result_root="${FTCCL_DATATEST_RESULT_DIR:-${repo_root}/datatest/result}"
   local timestamp
   timestamp="$(date +%Y%m%d_%H%M%S)"

@@ -25,7 +25,7 @@ def test_smoke_loads_central_environment_and_validates_pass_count():
 
     assert 'env_file="${repo_root}/env.sh"' in source
     assert "source \"'\"${env_file}\"'\"" in source
-    assert "FTCCl_RCCL_HOME" in source
+    assert "FTCCL_RCCL_HOME" in source
     assert "expected_passes=" in source
     assert "actual_passes=" in source
     assert "SMOKE_PASS" in source

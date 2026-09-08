@@ -29,8 +29,8 @@ def test_shared_multinode_launcher_reserves_spare_only_for_migration(tmp_path, s
                       f'exec {shlex.quote(sys.executable)} -c {shlex.quote(capture)} "$@"\n')
     python.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FTCCL_", "FTCCl_", "SLURM_"))}
-    env.update(PATH=f"{binaries}:{env['PATH']}", FTCCl_ROOT=str(tmp_path),
-               FTCCl_RCCL_HOME=str(tmp_path), SLURM_JOB_ID="test", SLURM_JOB_NODELIST="test-nodes",
+    env.update(PATH=f"{binaries}:{env['PATH']}", FTCCL_ROOT=str(tmp_path),
+               FTCCL_RCCL_HOME=str(tmp_path), SLURM_JOB_ID="test", SLURM_JOB_NODELIST="test-nodes",
                FTCCL_SLOTS_PER_NODE="2", FTCCL_HSDP_RECOVERY_STRATEGY=strategy,
                TEST_INVOCATION=str(tmp_path / "invocation.json"))
     subprocess.run(["bash", str(scripts / "run_megatron_hsdp_multinode.sh")], env=env, check=True)

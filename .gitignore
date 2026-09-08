@@ -31,6 +31,7 @@ ftccl_lib/build*
 ftccl_midware/build*
 
 custom-rccl-dtk-26.04/build*
+ftccl_midware_dcu/build*
 
 # External dependency and generated experiment artifacts
 /Megatron-LM/

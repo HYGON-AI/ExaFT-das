@@ -689,11 +689,14 @@ def main() -> int:
     midware_dir = Path(__file__).resolve().parents[1]
     project_root = midware_dir.parent
     megatron_home = Path(os.environ.get("MEGATRON_HOME", str(project_root / "Megatron-LM")))
-    default_rccl = project_root / "custom-rccl-dtk-26.04" / "build_lxc" / "librccl.so"
+    default_rccl = project_root / "custom-rccl-dtk-26.04" / "build" / "librccl.so"
     fccl_library = Path(os.environ.get("FTCCL_BACKEND_LIBRARY") or os.environ.get("FTCCL_FCCL_LIBRARY") or str(default_rccl))
-    middleware_library = Path(os.environ.get("FTCCL_MIDWARE_LIBRARY", str(midware_dir / "build_lxc_hip" / "libftccl_midware.so")))
-    conda_lib = Path(os.environ.get("CONDA_PREFIX", "/public/home/scnethpc26107/.conda/envs/ftccl")) / "lib"
-    dtk_gcvm_lib = Path(os.environ.get("DTK_GCVM_LIB", "/public/software/compiler/dtk-26.04/dcc/gcvm/lib"))
+    middleware_library = Path(os.environ.get("FTCCL_MIDWARE_LIBRARY", str(midware_dir / "build" / "libftccl_midware.so")))
+    runtime_library_dirs = [fccl_library.parent]
+    if conda_prefix := os.environ.get("CONDA_PREFIX"):
+        runtime_library_dirs.append(Path(conda_prefix) / "lib")
+    if dtk_gcvm_lib := os.environ.get("DTK_GCVM_LIB"):
+        runtime_library_dirs.append(Path(dtk_gcvm_lib))
     for required in (megatron_home / "pretrain_gpt.py", fccl_library, middleware_library):
         if not required.exists():
             raise FileNotFoundError(required)
@@ -733,7 +736,7 @@ def main() -> int:
         "TORCHDYNAMO_DISABLE": "1",
     })
     base_env["LD_PRELOAD"] = prepend_path(str(middleware_library), base_env.get("LD_PRELOAD"))
-    for lib_dir in (conda_lib, dtk_gcvm_lib, fccl_library.parent):
+    for lib_dir in runtime_library_dirs:
         if lib_dir.exists():
             base_env["LD_LIBRARY_PATH"] = prepend_path(str(lib_dir), base_env.get("LD_LIBRARY_PATH"))
     base_env["PYTHONPATH"] = prepend_path(str(midware_dir / "python"), prepend_path(str(megatron_home), base_env.get("PYTHONPATH")))

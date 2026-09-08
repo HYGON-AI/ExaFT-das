@@ -12,7 +12,7 @@ count=1024
 
 midware_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$(cd "${midware_dir}/.." && pwd)"
-ftccl_home="${FTCCL_HOME:-${FTCCl_RCCL_HOME:-${repo_root}/custom-rccl-dtk-26.04/build_lxc}}"
+ftccl_home="${FTCCL_HOME:-${FTCCL_RCCL_HOME:-${repo_root}/custom-rccl-dtk-26.04/build}}"
 env_file="${repo_root}/env.sh"
 
 usage() {

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="${FTCCl_ROOT:-$(cd "${script_dir}/.." && pwd)}"
+repo_root="${FTCCL_ROOT:-$(cd "${script_dir}/.." && pwd)}"
 source "${script_dir}/common.sh"
 
 cmd=("${repo_root}/ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh" "--mode" "real-kill" "--recovery-strategy" "bypass")

@@ -30,8 +30,8 @@ def test_e2e_reuses_multinode_allocation(tmp_path, allocation, world):
                       f'exec {shlex.quote(sys.executable)} -c {shlex.quote(capture)} "$@"\n')
     python.chmod(0o755)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FTCCL_", "FTCCl_", "SLURM_"))}
-    env.update(PATH=f"{binaries}:{env['PATH']}", FTCCl_ROOT=str(tmp_path),
-               FTCCl_RCCL_HOME=str(tmp_path), FTCCL_SLOTS_PER_NODE="2",
+    env.update(PATH=f"{binaries}:{env['PATH']}", FTCCL_ROOT=str(tmp_path),
+               FTCCL_RCCL_HOME=str(tmp_path), FTCCL_SLOTS_PER_NODE="2",
                TEST_INVOCATION=str(tmp_path / "invocation.json"))
     if allocation == "hostfile":
         hostfile = tmp_path / "hosts"

@@ -3,133 +3,79 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 FTCCL is a fault-tolerant collective communication framework for distributed
-training. This repository contains the DCU/RCCL implementation and its
-integration with Megatron-LM.
+training on DCU/RCCL systems. It provides two recovery mechanisms:
 
-The DCU workflow provides two recovery paths. **Bypass** removes an affected
-replica and resumes training with the surviving workers. **Migration** restores
-a failed rank on a spare device while keeping the world size and surviving
-worker processes unchanged. DP and HSDP use the same training launchers.
+- **Bypass** removes the failed replica, rebuilds the surviving communication
+  and training groups, and continues with a smaller world size.
+- **Migration** restores the failed rank on a spare device while keeping the
+  world size and surviving worker processes unchanged.
+
+DP and HSDP share the same launch and recovery implementation. Checkpoint
+restart is included as the baseline used by the validation workflow.
 
 ## Repository structure
 
 ```text
 FTCCL/
-├── custom-rccl-dtk-26.04/     DCU/RCCL backend with FTCCL extensions
+├── custom-rccl-dtk-26.04/      RCCL backend with FTCCL extensions
 ├── ftccl_midware_dcu/
-│   ├── src/                     HIP/RCCL native interposer source
+│   ├── src/                      HIP/RCCL native interposer
 │   ├── python/
-│   │   ├── dcu_megatron/        DCU Megatron import compatibility layer
-│   │   └── ftccl_megatron_patch/ Bypass, migration, snapshot, and CAR runtime
-│   ├── scripts/                 Demo, E2E, supervisor, allocation, and control entries
-│   ├── tests/                   Unit/protocol/launcher tests and C++ smoke sources
-│   └── experiments/             Recovery stress-matrix entry
-├── datatest/                   Measurement wrappers and result summarizer
-├── ftccl_lib/                  CUDA/NCCL FTCCL backend
-├── ftccl_midware/              CUDA/NCCL middleware counterpart
-├── env.sh                      Repository paths and common FTCCL runtime flags
-├── README.md                   English build and usage guide
-└── README.zh-CN.md             Chinese build and usage guide
+│   │   ├── dcu_megatron/         DCU Megatron compatibility layer
+│   │   └── ftccl_megatron_patch/  Recovery and CAR runtime
+│   ├── scripts/                  Build, launch, recovery, and validation entries
+│   ├── tests/                    Runtime, protocol, and launcher tests
+│   └── experiments/              Recovery stress-matrix entry
+├── datatest/                    Measurement and result-summary scripts
+├── ftccl_lib/                   CUDA/NCCL implementation
+├── ftccl_midware/               CUDA/NCCL middleware
+├── env.sh                       DCU repository paths and FTCCL runtime defaults
+├── README.md
+└── README.zh-CN.md
 ```
 
-The DCU path is `custom-rccl-dtk-26.04/` plus `ftccl_midware_dcu/`. The former
-implements the modified collective backend, survivor-topology APIs, and CCL-D
-metrics. The latter attaches the native interposer and Python recovery runtime
-to Megatron workers, and provides Bypass, migration, and CAR launch/control
-paths. `datatest/` invokes those public launchers to collect reproducible timing
-records; generated output goes to ignored run/result directories.
+The DCU implementation consists of `custom-rccl-dtk-26.04/` and
+`ftccl_midware_dcu/`. Megatron-LM is an external dependency and is not vendored
+in this repository. Generated `build/`, `runs/`, and result directories are
+ignored by Git.
 
-`ftccl_lib/` and `ftccl_midware/` are the separate CUDA/NCCL implementation and
-do not participate in the DCU build commands below. Megatron-LM is an external
-dependency and is intentionally not vendored. A local `Megatron-LM/` checkout
-and generated `build*`, `runs/`, and `datatest/result/` directories are ignored
-and are not part of the repository.
+## Requirements
 
-## Installation and integration
+Use a DCU software stack whose driver, DTK/HIP compiler, PyTorch, RCCL, and MPI
+installations are mutually compatible. The reference environment is:
 
-Follow this section in order: prepare the environment, install Python
-dependencies, build the libraries, make the Python adapter discoverable,
-then enable FTCCL in the existing training workers. Installation does not
-require running a training demo.
-
-### 1. Prepare the platform and checkout
-
-Use Linux with the DCU driver, DTK/HIP toolchain and matching DCU-enabled
-PyTorch supplied for your hardware. Install/activate that environment before
-the commands below; a generic CUDA or CPU PyTorch wheel is not a substitute.
-
-| Component | Requirement / reference version |
+| Component | Reference configuration |
 | --- | --- |
-| DTK/HIP | The bundled RCCL fork targets DTK 26.04. Driver, compiler and PyTorch HIP binaries must match the platform. |
-| PyTorch | Reference package: `2.9.0+das.opt1.dtk2604`, a DCU build, not the generic PyPI `torch==2.9.0` wheel. |
-| Python | Repository minimum: 3.10; reference environment: 3.11.9. Python development headers are needed for C++ extensions. |
-| MPI | OpenMPI with development headers and `mpicxx`; reference environment: OpenMPI 5.0.3. Use the same MPI installation for build and launch. |
-| Build tools | CMake >= 3.18, Make, Git, a C++17 compiler and `hipcc`. RCCL also needs `rocm-cmake`; supply it through the platform/CMake prefix or allow the build's dependency download. |
-| Megatron | External DCU-compatible Megatron-LM based on Megatron Core 0.15.0. The upstream `core_v0.15.0` tag is the source baseline; the checkout must also support the selected DTK/PyTorch stack. |
+| DTK/HIP | DTK 26.04 |
+| PyTorch | `2.9.0+das.opt1.dtk2604` DCU build |
+| Python | 3.10 or later; reference version 3.11.9 |
+| MPI | OpenMPI 5.0.3 with development headers and `mpicxx` |
+| Build tools | CMake 3.18 or later, Make, Git, C++17 compiler, `hipcc`, `rocm-cmake` |
+| Megatron | External DCU-compatible checkout based on Megatron Core 0.15.0 |
 
-Reference versions identify an available software stack, not a guarantee for
-every device, driver or parallel topology. Obtain DCU binary packages from
-your platform provider; no public wheel URL is assumed here.
+Activate the platform-provided DCU/DTK, Python, MPI, and network environment
+before using FTCCL. Use the same absolute repository, library, and Python paths
+on every worker node.
 
-Clone FTCCL and the external Megatron source, then retain both absolute paths:
+## Installation
+
+### 1. Check out FTCCL and Megatron-LM
 
 ```bash
 git clone https://github.com/Orange-Lv/FTCCL.git
 cd FTCCL
 export FTCCL_ROOT="$PWD"
 
-# Source baseline. A DCU deployment may replace this checkout with the
-# platform provider's Core-0.15.0-compatible port at the same path.
+# Use the DCU-compatible Megatron port for the target platform.
 git clone --branch core_v0.15.0 --depth 1 \
   https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
 export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
 ```
 
-FTCCL never modifies the external Megatron checkout during installation.
-Unmodified upstream Megatron is CUDA-oriented; on DCU, use a port that disables
-or replaces CUDA-only build paths, including the inference unified-memory
-extension. The reference DCU port accepts
-`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1`. Set that variable only when the chosen
-port implements it. The FTCCL compatibility layer handles the legacy fused
-kernel path after it is loaded, but it does not turn an arbitrary CUDA build of
-Megatron, Transformer Engine, or FlashAttention into a DCU build.
-
-The checked-in `env.sh` configures repository-local library paths and required
-FTCCL collective settings; it is not a platform installer. Activate the site's
-DCU/DTK, Python and MPI environment first, and keep network interfaces, device
-visibility and vendor network plugins in the site or scheduler configuration.
-The supplied demo/E2E scripts source `env.sh` again. Do not preload the FTCCL
-middleware during installation.
-
-Set `ROCM_PATH` to your DTK/ROCm prefix and `HIP_PATH` to its HIP installation
-prefix. Put their compilers/libraries and your MPI installation on the
-environment search paths. Set `GPU_TARGETS` to the target architecture reported
-by your platform tools (for example, a `gfx...` identifier; separate multiple
-targets with semicolons). Do not assume the fork's default `gfx936` matches
-your devices.
-
-```bash
-: "${ROCM_PATH:?Set the DTK/ROCm installation prefix}"
-: "${HIP_PATH:?Set the HIP installation prefix}"
-: "${GPU_TARGETS:?Set the target gfx architecture(s)}"
-command -v python3 hipcc mpicxx cmake
-python3 --version
-hipcc --version
-mpirun --version
-```
-
-Across nodes, use the same absolute repository/library/Python paths and
-shared writable synchronization/run directories. Configure worker SSH access,
-rank-0 rendezvous address, hostname resolution and free ports before launching.
-An explicit hostfile describes an existing allocation; the shared launcher
-can also use an active Slurm allocation.
+The upstream tag is the source baseline. DCU execution requires a Megatron port
+matched to the selected DTK/PyTorch stack.
 
 ### 2. Install Python dependencies
-
-In the activated DCU Python environment, install the base training/build
-dependencies and the external Megatron Core checkout. `--no-deps` prevents the
-Megatron installation from replacing the platform's PyTorch. The Python 3
-used by `pip`, `pybind11` and the compiler must be the same environment.
 
 ```bash
 python3 -m pip install \
@@ -138,13 +84,8 @@ python3 -m pip install \
 python3 -m pip install --no-deps --no-build-isolation -e "$MEGATRON_HOME"
 ```
 
-The editable install builds Megatron's C++ dataset helper when the development
-toolchain is available; it is separate from the DCU adapter. Megatron can also
-compile dataset helpers during training startup. Do not install the upstream
-`[dev]` dependency bundle wholesale into a DCU environment: it includes
-CUDA/NVIDIA-specific components.
-
-Install optional dependencies for the workflow you select:
+Install the optional packages required by the selected model, tokenizer,
+checkpoint backend, or repository tests:
 
 ```bash
 python3 -m pip install transformers sentencepiece tiktoken
@@ -152,207 +93,115 @@ python3 -m pip install 'tensorstore!=0.1.46,!=0.1.72'
 python3 -m pip install pytest
 ```
 
-The first line is for real-data/tokenizer workflows, the second for checkpoint
-backends that require TensorStore, and the third for repository tests. The
-small `local`-transformer examples use mock data and do not require Transformer
-Engine. Production model configurations may require Transformer Engine,
-FlashAttention, and Triton; install DCU-compatible builds matching the selected
-PyTorch/DTK stack. Installing arbitrary CUDA wheels is not a portability fix.
-
 ### 3. Build the RCCL backend and middleware
 
-From the repository root, build RCCL for the selected device architecture:
+Set the platform paths and target architecture:
+
+```bash
+: "${ROCM_PATH:?Set the DTK/ROCm installation prefix}"
+: "${HIP_PATH:?Set the HIP installation prefix}"
+: "${GPU_TARGETS:?Set the target gfx architecture(s)}"
+command -v python3 hipcc mpicxx cmake
+```
+
+Build the modified RCCL backend:
 
 ```bash
 CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -S custom-rccl-dtk-26.04 \
-  -B custom-rccl-dtk-26.04/build_lxc \
+  -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
   -DGPU_TARGETS="$GPU_TARGETS"
 
-cmake --build custom-rccl-dtk-26.04/build_lxc -j "$(nproc)"
+cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
 ```
 
-Check the configure output's selected GPU targets before compiling. Build the
-middleware and smoke-test binaries against that exact backend:
+Build the DCU middleware against that backend:
 
 ```bash
-CXX=hipcc cmake \
+CXX="$(command -v hipcc)" cmake \
   -S ftccl_midware_dcu \
-  -B ftccl_midware_dcu/build_lxc_hip \
-  -DRCCL_ROOT="$FTCCL_ROOT/custom-rccl-dtk-26.04/build_lxc" \
+  -B ftccl_midware_dcu/build \
+  -DRCCL_ROOT="$FTCCL_ROOT/custom-rccl-dtk-26.04/build" \
   -DHIP_PATH="$HIP_PATH" \
   -DROCM_PATH="$ROCM_PATH"
 
-cmake --build ftccl_midware_dcu/build_lxc_hip -j "$(nproc)"
+cmake --build ftccl_midware_dcu/build -j "$(nproc)"
 ```
 
-Expected outputs are `custom-rccl-dtk-26.04/build_lxc/librccl.so` and
-`ftccl_midware_dcu/build_lxc_hip/libftccl_midware.so`. Bypass requires both,
-including for a no-failure control. Migration uses native RCCL communicator
-abort/recreation and does not preload the bypass interposer.
-
-### 4. Make the Python adapter discoverable
-
-`ftccl_midware_dcu/python/dcu_megatron/` is the bundled Python compatibility
-layer for legacy DCU Megatron imports. It has no separate native build or
-`pip install dcu_megatron` step. It disables the legacy CUDA fused-kernel build
-by default; this does not build Transformer Engine, FlashAttention or other
-optional extensions. On a DCU Megatron port that implements it,
-`MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1` separately skips Megatron's CUDA
-unified-memory extension build.
-
-Both `ftccl_midware_dcu/python` and `Megatron-LM` must be on `PYTHONPATH` before
-the training Python process starts. The helper in the next step does this.
-Python then discovers `sitecustomize.py`, which installs
-`ftccl_megatron_patch` when enabled; training entrypoints can resolve
-`dcu_megatron.megatron_adaptor` from the bundled compatibility package.
-
-Before enabling recovery, this check locates both packages and reports the
-PyTorch HIP build without starting training or a distributed process group:
-
-```bash
-FTCCL_ENABLE=0 \
-PYTHONPATH="$FTCCL_ROOT/ftccl_midware_dcu/python:$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
-python3 - <<'PY'
-import importlib.util
-import torch
-
-assert torch.version.hip, "A DCU/HIP PyTorch build is required"
-print("PyTorch:", torch.__version__, "HIP:", torch.version.hip)
-for name in ("dcu_megatron", "ftccl_megatron_patch"):
-    spec = importlib.util.find_spec(name)
-    assert spec is not None, f"Missing package: {name}"
-    print(name, spec.origin)
-PY
-```
-
-Package discovery is not a training or recovery acceptance test. The printed
-adapter paths should point into this checkout, not an unrelated installation.
-
-### 5. Integrating an existing training job (`FTCCL_ENABLE=1`)
-
-FTCCL attaches to the original training command. It does not choose the DCU
-model, allocate devices, or replace the model configuration. Keep the working
-DTK/PyTorch/Megatron environment, scheduler allocation, network configuration,
-and training arguments. The backend must be built for that environment; this
-DCU entry does not automatically select or validate a CUDA/NCCL installation.
-
-Set the installation and library paths once in the job environment:
-
-```bash
-: "${FTCCL_ROOT:?Set the repository root from step 1}"
-export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
-export FTCCL_BACKEND_LIBRARY="$FTCCL_ROOT/custom-rccl-dtk-26.04/build_lxc/librccl.so"
-export FTCCL_MIDWARE_LIBRARY="$FTCCL_ROOT/ftccl_midware_dcu/build_lxc_hip/libftccl_midware.so"
-test -r "$FTCCL_BACKEND_LIBRARY"
-test -r "$FTCCL_MIDWARE_LIBRARY"
-export FTCCL_ENABLE=1
-```
-
-The paths above match the repository build layout; override them for your
-installation. In the existing **worker launch script**, before Python starts:
-
-```bash
-source "$FTCCL_ROOT/ftccl_midware_dcu/scripts/megatron_env.sh"
-exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
-```
-
-Alternatively, the same worker-level attachment can be written explicitly:
-
-```bash
-export LD_LIBRARY_PATH="${FTCCL_BACKEND_LIBRARY%/*}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-export LD_PRELOAD="$FTCCL_MIDWARE_LIBRARY${LD_PRELOAD:+:${LD_PRELOAD}}"
-export PYTHONPATH="$FTCCL_ROOT/ftccl_midware_dcu/python:$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}"
-export FTCCL_DETECT_ENABLE=1
-exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
-```
-
-Save the first worker snippet above as a shared `/path/to/ftccl-worker.sh`.
-Retain the original MPI options and training arguments, and launch that script
-(angle-bracket fields below are placeholders):
+The required runtime libraries are:
 
 ```text
-mpirun <original MPI options> bash /path/to/ftccl-worker.sh <original training arguments>
+custom-rccl-dtk-26.04/build/librccl.so
+ftccl_midware_dcu/build/libftccl_midware.so
 ```
 
-Ensure the launcher exports the job variables to remote workers. Install
-`LD_PRELOAD` in the worker, not in the MPI supervisor. Existing `RANK`,
-`LOCAL_RANK`, and `WORLD_SIZE` take precedence; the public Python entry fills
-missing values from OpenMPI. Rendezvous address/ports remain the original
-launcher's responsibility. Keep MPI's nonzero-exit policy compatible with
-survivor recovery; the supplied demo already configures this.
+### 4. Load the FTCCL environment
 
-`FTCCL_BACKEND_LIBRARY` takes precedence over the compatible old name
-`FTCCL_FCCL_LIBRARY`. `FTCCL_ENABLE=0` skips Python adapter installation and
-disables the bypass/detector paths before Python training starts; it does not
-unload a preloaded library or control unrelated native executables. Without
-the public switch, legacy Python callers retain their previous behavior.
+`env.sh` sets repository-local defaults for `FTCCL_ROOT`, `MEGATRON_HOME`,
+`FTCCL_RCCL_HOME`, the two runtime libraries, and the required collective
+settings. Every path can be overridden before sourcing it.
 
-The public entry selects the existing shared DP/HSDP recovery runtime, which
-reads parallelism from Megatron. It currently requires a supported
-Megatron-FSDP/distributed-optimizer configuration; it does not make arbitrary
-training configurations fault tolerant. An explicit `FTCCL_RECOVERY_MODE=dp`
-retains the older DP adapter. Keep the modified backend's required collective
-settings (`NCCL_ALGO=Ring`, `NCCL_PROTO=SIMPLE`, and `NCCL_CCLD_ENABLE=1`) in
-the platform/job configuration. Model, batch, device visibility and network
-interface settings are not rewritten by the attachment helper.
-Follow Megatron's environment requirements for the selected topology; for
-example, its FSDP path rejects `CUDA_DEVICE_MAX_CONNECTIONS=1`.
+```bash
+export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+source env.sh
 
-Each job must use an independent `FTCCL_BYPASS_DIR`; for multi-node runs it
-must be a shared path. Its default `/tmp/ftccl_bypass` is for a single local
-job only. No fixed world size, victim rank or post-recovery batch is injected.
-Migration still uses its supervisor and spare-placement plan described below;
-preloading alone does not launch replacement ranks.
+test -r "$FTCCL_RCCL_HOME/librccl.so"
+test -r "$FTCCL_MIDWARE_LIBRARY"
+```
 
-## Recovery validation scripts
+The Python compatibility packages under `ftccl_midware_dcu/python/` are loaded
+through `PYTHONPATH`; they do not require a separate native build.
 
-The checkpoint, bypass, and migration validation entries are all under
+## Integrating FTCCL into an existing training job
+
+Keep the original scheduler allocation, device binding, network configuration,
+model arguments, and Megatron command. Add FTCCL at the worker boundary:
+
+```bash
+export FTCCL_ROOT=/absolute/path/to/FTCCL
+export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+source "$FTCCL_ROOT/env.sh"
+export FTCCL_ENABLE=1
+source "$FTCCL_ROOT/ftccl_midware_dcu/scripts/megatron_env.sh"
+
+exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
+```
+
+Use the snippet in the worker script invoked by MPI or the scheduler. The
+helper exports the modified RCCL library, preloads the FTCCL middleware, adds
+the Python adapter, and enables the detector and recovery runtime. Set
+`FTCCL_ENABLE=0` for the matching run without the Python recovery adapter.
+
+Each job should use an independent shared control directory:
+
+```bash
+export FTCCL_BYPASS_DIR=/shared/path/to/this-job/ftccl-control
+```
+
+## Recovery validation
+
+Checkpoint, bypass, and migration validation entries are kept together under
 `ftccl_midware_dcu/scripts/`:
 
-| Recovery | Demo entry | End-to-end validation |
+| Recovery path | Demo | End-to-end validation |
 | --- | --- | --- |
 | Checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
 | Bypass | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy bypass` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy bypass` |
 | Migration | `run_megatron_migration_demo.py` | `run_megatron_migration_e2e.sh` |
 
-For checkpoint and bypass, use `--mode no-kill` for the matching control. The
-migration E2E script runs its control and fault case in one invocation. All
-three paths reuse `run_megatron_hsdp_multinode.sh` for allocation and environment
-setup.
+`run_megatron_hsdp_multinode.sh` is the shared allocation and environment
+launcher. It accepts either an active Slurm allocation or explicit OpenMPI
+hostfiles.
 
-Supporting entries are `run_megatron_migration.py`, `megatron_env.sh`, and
-`ftccl_bypassctl.py`. The collective-only checks are `run_smoke.sh` and
-`run_hsdp_smoke.sh`.
+### Common launch environment
 
-## Cost-aware adaptive recovery (CAR)
-
-CAR is an optional middleware policy that uses measured runtime data to choose
-between checkpoint restart, bypass, and migration for the current failure.
-Enable it through the existing allocation and environment launcher:
+Run validation from the repository root with an external Megatron checkout and
+a unique output directory:
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
-  --recovery-strategy migrate \
-  --car-profile /path/to/measured-car-profile.json
-```
-
-`--car-profile` activates CAR with measurements from the target workload. The
-run directory records the selected strategy in `car.decision.json` and updated
-measurements in `car.profile.json`.
-
-## Running the training examples
-
-The following are optional functional tests, not prerequisites for attaching
-FTCCL to an existing job. Run them from the repository root. They use a small mock-data GPT
-configuration: two layers, hidden size 128, sequence length 64, BF16, and
-TP/PP/CP/EP=1. The `local` transformer implementation avoids requiring
-Transformer Engine for these examples; it is not a general replacement for
-all Megatron configurations.
-
-```bash
+export MEGATRON_HOME=/absolute/path/to/dcu-megatron
 source env.sh
 export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 export FTCCL_TRANSFORMER_IMPL=local
@@ -360,140 +209,82 @@ export FTCCL_NORMALIZATION=RMSNorm
 export FTCCL_NO_PERSIST_LAYER_NORM=1
 export FTCCL_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS=1
 export FTCCL_GLOBAL_BATCH_SIZE=4
-export FTCCL_RUN_ROOT="$PWD/runs/example-$(date +%Y%m%d_%H%M%S)-$$"
-mkdir -p "$FTCCL_RUN_ROOT"
+export FTCCL_RUN_ROOT=/shared/path/to/ftccl-run
 ```
 
-These local examples assume training devices 0–3; migration additionally needs an unused
-device 4 in the single-node examples. Adjust device placement and batch size
-when changing the allocation. If running OpenMPI as root inside a container,
-also set `OMPI_ALLOW_RUN_AS_ROOT=1` and `OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1`.
-The hostfile launcher no longer imposes a device ordering. It preserves the
-worker's existing visibility unless `FTCCL_DCU_VISIBLE_DEVICES_ORDER` is
-explicitly set. Do not override a scheduler's device mask merely to copy a demo.
-
-Use a fresh run root for each experiment and free, non-overlapping port ranges
-for concurrent runs. The bypass demo recreates its `--sync-dir` and `--log-dir`,
-and smoke scripts recreate `--sync-dir`; never pass a repository root, shared
-data directory, or another run's directory. Migration rejects an existing
-`--run-dir` or adjacent plan file.
-
-### Bypass demo
-
-This four-rank example uses two replicas with two optimizer shards each. The
-supervisor waits for recovery to be armed, kills replica 1 (ranks 2 and 3), and
-lets ranks 0 and 1 continue in their original processes. No spare is needed.
+For an explicit allocation, create hostfiles from the resources already
+assigned to the job:
 
 ```bash
-python3 ftccl_midware_dcu/scripts/run_megatron_hsdp_real_kill_demo.py \
-  --world-size 4 --num-distributed-optimizer-instances 2 \
-  --global-batch-size 4 --train-iters 12 \
-  --transformer-impl local --normalization RMSNorm \
-  --no-persist-layer-norm --untie-embeddings-and-output-weights \
-  --failure-events 1 --failure-replica 1 --failure-delays 0 \
-  --recovery-strategy bypass --master-port 30620 \
-  --sync-dir "$FTCCL_RUN_ROOT/bypass-demo/sync" \
-  --log-dir "$FTCCL_RUN_ROOT/bypass-demo/logs"
+export FTCCL_HOSTFILE=/path/to/training.hosts
+export FTCCL_MASTER_ADDR=<rank-0-host>
+export FTCCL_MASTER_PORT=<free-port>
 ```
 
-For a control, add `--no-kill` and use separate directories. A successful fault
-run ends with `FTCCL_HSDP_REAL_KILL_PASS`; a control ends with
-`FTCCL_HSDP_NO_KILL_PASS`. Preserve the per-rank logs and control files. Check
-that post-recovery training performs optimizer updates, not only that the
-processes exit successfully. This configuration shrinks world/global batch
-from 4 to 2.
+Each non-comment hostfile line uses the OpenMPI form `host slots=N`. With
+Slurm, omit `FTCCL_HOSTFILE`; the launcher derives the training nodes from the
+active allocation.
 
-### Bypass E2E
+### Checkpoint and bypass
 
-Create an explicit hostfile for the four already-allocated local devices:
+Run a matched control and fault case. `--inner` is the optimizer shard-group
+size; `--inner 1` selects DP and larger values select HSDP for topology `1111`.
 
 ```bash
-printf '%s slots=4\n' "$(hostname)" > "$FTCCL_RUN_ROOT/training.hosts"
-export FTCCL_HOSTFILE="$FTCCL_RUN_ROOT/training.hosts"
-export FTCCL_MASTER_ADDR="$(hostname)"
-export FTCCL_MASTER_PORT=30630
-export FTCCL_NO_KILL_ITERS=12
-export FTCCL_REAL_KILL_ITERS=12
-
+# Uninterrupted control
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
-  --mode no-kill --topology 1111 --inner 2 --recovery-strategy bypass
+  --mode no-kill --topology 1111 --inner 2 \
+  --recovery-strategy bypass
 
+# Bypass recovery
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
-  --mode real-kill --topology 1111 --inner 2 --recovery-strategy bypass
+  --mode real-kill --topology 1111 --inner 2 \
+  --recovery-strategy bypass
+
+# Checkpoint-restart baseline
+bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+  --mode real-kill --topology 1111 --inner 2 \
+  --recovery-strategy checkpoint
 ```
 
-`1111` means TP=PP=CP=EP=1 and is the only topology accepted by this E2E
-wrapper. `--inner` is the shard-group size; optimizer instances equal
-`world_size / inner`. With topology `1111`, `--inner 1` selects unsharded DP,
-and larger values select HSDP. A bypass run must leave at least one valid
-replica and keep rank 0 alive.
+The control marker is `FTCCL_HSDP_NO_KILL_PASS`; a successful recovery run
+ends with `FTCCL_HSDP_REAL_KILL_PASS`. Preserve the per-rank logs and confirm a
+successful post-recovery optimizer step.
 
-The default real-kill length is 200 iterations; the example overrides it to
-12. `--mode real-kill-3fail` requests three sequential replica failures and
-defaults to 24 iterations; it requires enough removable replicas and cannot
-be used with this two-replica allocation. Use `bypass` for the documented
-workflow; the presence of other strategy names in argument parsing is not a
-claim that they are implemented or validated.
+For full-state checkpoint measurements, save and restore the model, optimizer,
+and RNG state with fully parallel checkpoint save enabled. Keep the model,
+parallelism, checkpoint path, and optimizer configuration identical between
+the save and load runs.
 
-### Migration demo
+### Migration
 
-Migration keeps all four rank identities and the world size. This example
-commits the iteration-3 snapshot, injects a real rank-3 failure after training
-advances beyond it, and restores rank 3 on local device 4. Surviving workers
-are not restarted.
+Migration requires a spare placement that is outside the training allocation.
+For explicit hostfiles:
 
 ```bash
-python3 ftccl_midware_dcu/scripts/run_megatron_migration_demo.py \
-  --world-size 4 --num-distributed-optimizer-instances 2 \
-  --global-batch-size 4 --train-iters 12 \
-  --failure-rank 3 --snapshot-iteration 3 --spare-device 4 \
-  --master-port 30640 --verify-state \
-  --run-dir "$FTCCL_RUN_ROOT/migration-demo"
-```
-
-The demo defaults to the local/RMSNorm model settings used above. Add
-`--no-kill` with a fresh run directory for an uninterrupted control. The
-success marker is `FTCCL_MIGRATION_DEMO_PASS`; `result.json` records the
-supervisor outcome. `--verify-state` additionally records final per-rank
-state and local losses. It does not compare against a control unless
-`--compare-with CONTROL_RUN` is supplied on the fault run.
-
-The demo creates the plan and invokes `run_megatron_migration.py` in
-`--fault-mode`. That supervisor commits snapshots, confirms the planned
-worker's exit, interrupts old communicators, starts the replacement, and
-coordinates restoration. Calling the core without `--fault-mode` uses the
-separate planned-boundary migration path, not this fault-recovery experiment.
-
-### Migration E2E
-
-Reuse the four-slot training hostfile. A separate spare hostfile can name the
-same host only if the selected device does not overlap training devices:
-
-```bash
-printf '%s slots=1\n' "$(hostname)" > "$FTCCL_RUN_ROOT/spare.hosts"
-export FTCCL_SPARE_HOSTFILE="$FTCCL_RUN_ROOT/spare.hosts"
-export FTCCL_MIGRATION_SPARE_DEVICE=4
+export FTCCL_SPARE_HOSTFILE=/path/to/spare.hosts
+export FTCCL_MIGRATION_SPARE_DEVICE=0
 export FTCCL_HSDP_INSTANCES=2
 export FTCCL_MIGRATION_TRAIN_ITERS=12
-export FTCCL_MASTER_PORT=30650
 
 bash ftccl_midware_dcu/scripts/run_megatron_migration_e2e.sh \
   --failure-rank 3 --snapshot-iteration 3
 ```
 
-The script runs a control and a fault run through the same shared launcher.
-It enables `--verify-state` for both and passes the control directory to
-`--compare-with` for the fault run. Acceptance requires
-`FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1` and a passing
-`comparison.json`, not just a successful replacement launch. Outputs are
-under a unique `migration-e2e-*` directory inside `FTCCL_RUN_ROOT`, with
-`control` and `fault` subdirectories.
+The E2E entry runs a matched control followed by the fault case. Success is
+reported as:
 
-### Shared allocation and multi-node launcher
+```text
+FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
+```
 
-`run_megatron_hsdp_multinode.sh` is shared by both E2E paths. It loads `env.sh`,
-prepares hostfiles, computes the world size, and invokes the selected demo.
-It can also be called directly after configuring the environment:
+For a Slurm allocation, migration reserves the final allocated node as the
+spare. With explicit placement, `FTCCL_HOSTFILE` and
+`FTCCL_SPARE_HOSTFILE` describe the training and spare resources separately.
+
+### Direct shared launcher
+
+The same allocation can be reused for direct validation:
 
 ```bash
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
@@ -503,188 +294,82 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate --failure-rank 3
 ```
 
-For a Slurm allocation, omit `FTCCL_HOSTFILE` and `FTCCL_SPARE_HOSTFILE`.
-Bypass uses all allocated nodes. Migration reserves the last allocated node
-as the spare, so at least two nodes are required. For explicit hostfiles,
-migration requires a separate `FTCCL_SPARE_HOSTFILE`; its first host supplies
-the replacement device. Hostfiles describe allocated resources; they do not
-allocate them. Each active line must contain `host slots=N`.
+The principal launcher variables are:
 
-| Variable | Meaning |
+| Variable | Purpose |
 | --- | --- |
-| `FTCCL_HOSTFILE`, `FTCCL_SPARE_HOSTFILE` | Explicit training/spare hostfiles; override Slurm-derived placement. |
-| `FTCCL_SLOTS_PER_NODE` | Training slots per Slurm node; default 8. |
-| `FTCCL_HSDP_INSTANCES` | Number of optimizer replica groups; shared-launcher default is world/2. |
-| `FTCCL_MASTER_ADDR`, `FTCCL_MASTER_PORT` | Rank-0 rendezvous; defaults to first training host and port 30630. |
-| `FTCCL_RUN_ROOT` | Hostfiles, logs, synchronization files, and migration outputs; default `runs/jobs/${SLURM_JOB_ID:-manual}`. |
-| `FTCCL_NO_KILL_ITERS`, `FTCCL_REAL_KILL_ITERS` | Direct shared-launcher lengths; defaults 4 and 8. E2E wrappers set their own lengths as described above. |
-| `FTCCL_GLOBAL_BATCH_SIZE`, `FTCCL_TP`, `FTCCL_PP`, `FTCCL_CP`, `FTCCL_EP` | Batch/topology configuration; the migration demo and bypass E2E require TP/PP/CP/EP=1. |
-| `FTCCL_MIGRATION_SPARE_DEVICE` | Device on the spare host; default 0. Must not overlap training placement. |
-| `FTCCL_MIGRATION_SNAPSHOT_ITERATION` | Committed snapshot iteration; default 3. |
-| `FTCCL_TIMEOUT_SECONDS` | Demo timeout; default 900 seconds through the shared launcher. |
+| `FTCCL_HOSTFILE` | Explicit training hostfile |
+| `FTCCL_SPARE_HOSTFILE` | Explicit migration spare hostfile |
+| `FTCCL_RUN_ROOT` | Shared logs, synchronization files, and results |
+| `FTCCL_MASTER_ADDR`, `FTCCL_MASTER_PORT` | Rank-0 rendezvous endpoint |
+| `FTCCL_HSDP_INSTANCES` | Number of optimizer replica groups |
+| `FTCCL_MIGRATION_SPARE_DEVICE` | Device used by the replacement rank |
 
-Model options such as `FTCCL_NUM_LAYERS`, `FTCCL_HIDDEN_SIZE`,
-`FTCCL_SEQ_LENGTH`, and `FTCCL_TRANSFORMER_IMPL` are passed through by the
-shared launcher. The direct Python demos accept corresponding CLI options;
-use their `--help` for the complete list.
+The Python demo entries expose the complete model, failure, and placement
+options through `--help`.
 
-## Communication tests and control tools
+## Cost-aware adaptive recovery
 
-Communication smoke tests validate collectives independently of Megatron.
-Their bypass mode publishes requests and uses cooperative victim exit/no-op
-behavior; it is not the real-`SIGKILL` training demo. Smoke hostfiles must use
-the same slot count on every node.
+CAR is an optional middleware policy that selects checkpoint restart, bypass,
+or migration using measurements from the target workload:
+
+```bash
+bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+  --recovery-strategy migrate \
+  --car-profile /path/to/measured-car-profile.json
+```
+
+The run directory records the selected strategy in `car.decision.json` and the
+updated measurements in `car.profile.json`.
+
+## Communication and regression checks
+
+Run collective-only checks independently of Megatron:
 
 ```bash
 bash ftccl_midware_dcu/scripts/run_smoke.sh \
   --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$PWD/ftccl_midware_dcu/build_lxc_hip" \
+  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
   --sync-dir "$FTCCL_RUN_ROOT/dp-smoke"
-
-bash ftccl_midware_dcu/scripts/run_smoke.sh \
-  --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$PWD/ftccl_midware_dcu/build_lxc_hip" \
-  --sync-dir "$FTCCL_RUN_ROOT/dp-bypass" --bypass --dead-rank 3
 
 bash ftccl_midware_dcu/scripts/run_hsdp_smoke.sh \
   --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$PWD/ftccl_midware_dcu/build_lxc_hip" \
+  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
   --sync-dir "$FTCCL_RUN_ROOT/hsdp-smoke" \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
-Acceptance markers are `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` and
-`FTCCL_HSDP_SMOKE_SUITE_PASS`, respectively. For sequential HSDP collective
-tests on at least six ranks, use `--failed-ranks '2,3;4,5' --failure-events 2
---replica-size 2`. These ranks must exist, exclude rank 0, and leave survivors.
+The acceptance markers are `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` and
+`FTCCL_HSDP_SMOKE_SUITE_PASS`.
 
-Inspect the control directory of an existing bypass run with:
-
-```bash
-python3 ftccl_midware_dcu/scripts/ftccl_bypassctl.py \
-  --sync-dir "$FTCCL_RUN_ROOT/bypass-demo/sync" status
-```
-
-For manual integrations, `request --replica 1 --world-size 4` submits a logical
-replica request for the middleware to resolve; `request --rank 3 --world-size 4`
-submits a physical request. These commands write control state and must not be
-sent into an automatically supervised run. `--mark-killed` writes a marker,
-not an OS signal. Use `clear` only after a run has stopped and its control
-files are no longer needed.
-
-`megatron_env.sh` uses the `build_lxc`/`build_lxc_hip` layout by default and
-accepts the public library paths above. It does not load `env.sh`, select a
-network plugin, change model arguments, or set a device mask. Source it only
-in bypass training workers, not a migration or MPI supervisor. See the
-existing-job integration section for the primary usage.
-
-## External Megatron build and launch
-
-This repository does not ship Megatron model launchers or model-specific
-checkpoint wrappers. Compile/install the external checkout as described in
-steps 1 and 2, keep its original model, data, topology, checkpoint, scheduler,
-and binding arguments, and add FTCCL only at the worker boundary described in
-step 5. Checkpoint restart is a baseline, not a test of FTCCL survivor recovery
-or migration.
-
-### Non-training build verification
-
-Verify the external checkout and both FTCCL libraries before submitting a job:
-
-```bash
-: "${FTCCL_ROOT:?Set FTCCL_ROOT}"
-: "${MEGATRON_HOME:?Set MEGATRON_HOME}"
-test -f "$MEGATRON_HOME/pretrain_gpt.py"
-test -r "$FTCCL_ROOT/custom-rccl-dtk-26.04/build_lxc/librccl.so"
-test -r "$FTCCL_ROOT/ftccl_midware_dcu/build_lxc_hip/libftccl_midware.so"
-
-FTCCL_ENABLE=0 \
-PYTHONPATH="$FTCCL_ROOT/ftccl_midware_dcu/python:$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
-python3 -c 'import megatron, dcu_megatron, ftccl_megatron_patch; print("FTCCL_IMPORT_PASS")'
-```
-
-This check does not allocate devices, initialize a process group, or start
-training. Import success alone does not prove that a model, optional extension,
-or recovery topology works on the selected DCU platform.
-
-### Checkpoint validation
-
-Use the external Megatron checkout's checkpoint options and launchers. A valid
-save/load check keeps the checkpoint path, model, parallelism, optimizer, and
-RNG configuration identical; verifies all expected shards and metadata; loads
-the same path in a separate run; and completes a later training iteration on
-every rank. Compare against a matched uninterrupted run when claiming numerical
-restart equivalence.
-
-For full-state cost comparisons, save and restore optimizer and RNG state and
-keep fully parallel checkpoint save enabled. Do not apply `--no-save-optim`,
-`--no-load-optim`, `--no-save-rng`, `--no-load-rng`, or
-`--no-ckpt-fully-parallel-save` to only one side. Record the exact external
-Megatron commit, model, allocation, format, checkpoint size, and save/load
-timing. These checks do not establish FTCCL recovery latency by themselves.
-
-## Tests
-
-Run the targeted recovery and launcher regression tests inside the DCU runtime:
+Repository regression tests are under `ftccl_midware_dcu/tests/`:
 
 ```bash
 source env.sh
-cd ftccl_midware_dcu
-
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q \
-  tests/test_runtime_environment.py \
-  tests/test_hsdp_recovery_state.py \
-  tests/test_hsdp_runtime_dispatch.py \
-  tests/test_hsdp_real_kill_launcher.py \
-  tests/test_hsdp_e2e_launcher.py \
-  tests/test_dp_real_kill_launcher.py \
-  tests/test_migration.py \
-  tests/test_migration_fault.py \
-  tests/test_migration_multinode.py
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 ```
-
-CAR's no-training suite additionally covers its policy, measurements, actual
-file-coordination protocol, launch environment and installed pretrain wrapper
-(device/model operations are replaced with test doubles):
-
-```bash
-FTCCL_ENABLE=0 \
-  PYTHONPATH="$MEGATRON_HOME${PYTHONPATH:+:${PYTHONPATH}}" \
-  PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q tests/test_car*.py
-```
-
-Unit/launcher tests do not replace the real-DCU demo and E2E runs above.
-
-## Recovery semantics and validation scope
-
-Bypass removes a valid complete replica, rebuilds the surviving communication
-and training groups, restores state, and continues with a smaller world.
-Removal must respect optimizer-shard and model-parallel dependencies; it is
-not always a single physical rank. Migration instead replaces one planned
-failed rank at fixed world size using a committed training-state snapshot.
-Both documented fault workflows require rank 0 to remain alive.
-
-The small-model bypass demo and E2E have been validated on one DCU node with
-four ranks and one two-rank replica failure. Migration has single-node
-control-versus-fault full-state/loss validation. These results do not establish
-arbitrary node-power-loss recovery, multi-failure migration, or multi-node
-bypass correctness. The migration demo currently restricts TP/PP/CP/EP to 1.
 
 ## Reproducing paper experiments
 
-Record the Git commit and local diff, allocation and generated hostfiles,
-model/topology, batch and optimizer settings, random seed, failure placement,
-and complete per-rank logs. Use matched configurations for compared systems
-and retain the acceptance evidence described above.
+Use matched model, topology, batch, optimizer, seed, allocation, and fault
+placement settings for every compared recovery method. Record:
 
-Do not equate a launcher PASS marker with performance validation. In
-particular, bypass `recovery_latency` measures the interval from confirmed
-victim exit/trigger publication to `recovery_ready`, not the time to the first
-successful post-failure optimizer step. Small mock-data examples are
-functional checks, not paper-scale performance results.
+- the FTCCL and external Megatron commits;
+- DCU, DTK, PyTorch, RCCL, and MPI versions;
+- training and spare hostfiles, parallel topology, and model configuration;
+- the failure rank or replica and injection point;
+- complete per-rank logs and the first successful post-failure optimizer step;
+- checkpoint size and full-state save/load time for the checkpoint baseline;
+- `Detect + Rebuild` and end-to-end `Recovery time` using the same recovery
+  completion boundary for all systems.
+
+The commands in **Recovery validation** provide the common checkpoint, bypass,
+and migration entrypoints. Paper-scale experiments replace the small validation
+model settings with the reported model configuration while retaining the same
+launchers and acceptance evidence.
 
 ## License
 
 The retained RCCL/NCCL source components keep their upstream license files,
 including `custom-rccl-dtk-26.04/LICENSE.txt` and `ftccl_lib/LICENSE.txt`.
-The external Megatron checkout is governed by its own upstream license.
+The external Megatron checkout is governed by its upstream license.
