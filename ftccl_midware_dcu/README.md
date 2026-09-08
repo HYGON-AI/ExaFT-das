@@ -166,56 +166,14 @@ ftccl_midware_dcu/runs/smoke/sync
 This is intentional. Do not use `/tmp` for multi-node smoke tests unless that
 path is shared by all nodes.
 
-## Lightweight Megatron Fault-Tolerance Experiment
+## Megatron Fault-Tolerance Experiments
 
-For a fast DCU-side integration check, use the single-node Megatron supervisor:
-
-```bash
-cd /public/home/scnethpc26107/sdr/ftccl/ftccl_midware_dcu
-
-python scripts/run_megatron_dcu_kill_iter3_5iter.py
-```
-
-The experiment launches 8 local DP ranks, uses mock data and BF16, runs 5
-iterations, pauses after iteration 3, sends `SIGKILL` to rank 7, publishes an
-FTCCL bypass request, then lets the 7 survivor ranks continue to the end.
-
-Important properties:
-
-- It uses `LD_PRELOAD=build/libftccl_midware.so` and the Python
-  `sitecustomize.py` patch layer; Megatron source files are not modified.
-- It is intentionally pure DP: `TP=1`, `PP=1`, `CP=1`. Do not use the Llama8B
-  `TP=8` script for this rank-kill semantic test because killing a TP rank is a
-  different failure mode.
-- It disables PyTorch Dynamo with `TORCHDYNAMO_DISABLE=1` and disables the
-  Megatron JIT fusion paths used in this smoke. This lowers performance but is
-  acceptable for the 5-iteration fault-tolerance check.
-- It does not use `/tmp`. Sync files and logs default to:
-
-```text
-/public/home/scnethpc26107/sdr/temp/claude-115013/ftccl_megatron_kill_iter3
-```
-
-Useful options:
-
-```bash
-python scripts/run_megatron_dcu_kill_iter3_5iter.py \
-  --kill-rank 3 \
-  --pause-iter 3 \
-  --train-iters 5 \
-  --seq-length 128 \
-  --hidden-size 256 \
-  --num-layers 2
-```
-
-Successful logs contain:
-
-```text
-continue_after_kill received iteration=3
-activated survivor training view generation=1
-dataloader rebuilt generation=1
-FTCCL_MEGATRON_DCU_KILL_ITER3_PASS
-```
+Use `scripts/run_megatron_hsdp_e2e.sh` for the HSDP experiment entrypoint.
+The legacy single-node DP regression supervisor is retained at
+`tests/run_megatron_real_kill_demo.py`; it uses the existing LLaMA training
+script, not the removed cluster-specific five-iteration configuration.
+The HSDP topology stress matrix is at
+`experiments/run_megatron_hsdp_stress_matrix.py`.
 
 If you need full manual control, launch your own `mpirun` with the same
 verified RCCL experiment style:

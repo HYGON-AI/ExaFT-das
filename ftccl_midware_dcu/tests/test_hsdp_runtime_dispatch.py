@@ -303,6 +303,24 @@ class FcclBypassDispatchTest(unittest.TestCase):
             10,
         )
 
+    def test_training_completion_synchronizes_before_control_store_release(self):
+        source = inspect.getsource(runtime._train_with_hsdp_recovery)
+        completed = source.index("completed_iteration = _validate_training_completion(")
+        barrier = source.index("dist.barrier()", completed)
+        marker = source.index('f"training_complete.', completed)
+        returned = source.index("return result", completed)
+        self.assertLess(completed, barrier)
+        self.assertLess(barrier, marker)
+        self.assertLess(marker, returned)
+
+    def test_recovery_hooks_and_train_loop_use_rebuilt_model_config(self):
+        source = inspect.getsource(runtime._train_with_hsdp_recovery)
+        refresh = source[source.index("def refresh_training_hooks("):]
+        config = refresh.index("config = training.get_model_config(rebuilt_model[0])")
+        self.assertIn("nonlocal config", refresh[:config])
+        self.assertLess(config, refresh.index("config.grad_scale_func ="))
+        self.assertLess(config, refresh.index("config.finalize_model_grads_func ="))
+
     def test_successful_training_keeps_process_groups_for_pretrain_epilogue(self):
         source = inspect.getsource(runtime._train_with_hsdp_recovery)
         completion = source[source.index("manager.signal_finished()") :]
@@ -326,14 +344,15 @@ class FcclBypassDispatchTest(unittest.TestCase):
         order = []
 
         with (
+            mock.patch.dict(os.environ, {"FTCCL_HSDP_ATEXIT_CLEANUP": "1", "FTCCL_HSDP_DESTROY_PG_AT_EXIT": "1"}),
             mock.patch.object(
                 runtime,
                 "_reset_bound_hsdp_collectives",
                 side_effect=lambda: order.append("reset"),
             ),
-            mock.patch(
-                "megatron.core.parallel_state.destroy_model_parallel",
-                side_effect=lambda: order.append("model_parallel"),
+            mock.patch.object(
+                runtime, "_destroy_model_parallel_for_recovery",
+                side_effect=lambda _: order.append("model_parallel"),
             ),
             mock.patch(
                 "torch.distributed.is_initialized",
@@ -352,10 +371,10 @@ class FcclBypassDispatchTest(unittest.TestCase):
         source = inspect.getsource(runtime._train_with_hsdp_recovery)
         outer_loop = source[source.index("while True:") :]
 
-        handler = outer_loop.index("except Exception as exc:")
+        handler = outer_loop.index("except BaseException as exc:")
         recoverable = outer_loop.index("state.is_recoverable_comm_error(exc)", handler)
         triggered = outer_loop.index("manager.has_triggered_request()", recoverable)
-        recover = outer_loop.index("maybe_recover(last_state)", triggered)
+        recover = outer_loop.index("maybe_recover(last_state, force=force_recover)", triggered)
         restart = outer_loop.index("except _RestartHsdpTraining:", recover)
         self.assertLess(handler, recoverable)
         self.assertLess(recoverable, triggered)
@@ -377,17 +396,18 @@ class FcclBypassDispatchTest(unittest.TestCase):
         manager.pending_plan = None
         manager.generation = 0
         manager.request_poll_index = 0
+        manager.ready_request_decision_done = False
         manager.args = SimpleNamespace(rank=1, world_size=16)
         manager.current_to_original = tuple(range(16))
         manager.control_plane = mock.Mock()
-        manager.control_plane.wait_request_poll.return_value = None
+        manager.control_plane.store.get.return_value = b"0"
         manager._request = mock.Mock()
 
         self.assertIsNone(manager.prepare_pending_request())
 
         manager._request.assert_not_called()
-        manager.control_plane.publish_request_poll.assert_not_called()
-        manager.control_plane.wait_request_poll.assert_called_once_with(0, 0)
+        manager.control_plane.store.set.assert_not_called()
+        manager.control_plane.store.get.assert_called_once_with("hsdp_recovery/0/request_decision/0")
         manager.control_plane.pending_plan_generation.assert_not_called()
         self.assertEqual(manager.request_poll_index, 1)
 
@@ -409,6 +429,7 @@ class FcclBypassDispatchTest(unittest.TestCase):
         manager.recovery_enabled = False
         manager.iteration_durations = []
         manager.last_iteration_completed_at = 10.0
+        manager.prepare_pending_request = mock.Mock()
 
         with mock.patch.object(state, "touch_marker") as touch_marker:
             manager.mark_iteration_complete(now=11.0)
@@ -424,6 +445,7 @@ class FcclBypassDispatchTest(unittest.TestCase):
         self.assertEqual(marker_name, "middleware_ready")
         self.assertIn('"iteration_durations": [1.0, 2.0, 3.0]', marker_text)
         self.assertTrue(manager.recovery_enabled)
+        manager.prepare_pending_request.assert_called_once_with()
 
     def test_runtime_fccl_plans_register_only_global_plan(self):
         plan = state.build_forward_recovery_plan(
@@ -732,6 +754,7 @@ class FcclBypassDispatchTest(unittest.TestCase):
             num_distributed_optimizer_instances=4,
         )
         manager = object.__new__(runtime.HsdpRecoveryManager)
+        manager.recovering_generation = None
         manager.args = mock.Mock(rank=0, use_tp_pp_dp_mapping=False)
         manager.current_to_original = tuple(range(8))
         manager.prepare_pending_request = mock.Mock(return_value=plan)
@@ -802,6 +825,7 @@ class FcclBypassDispatchTest(unittest.TestCase):
             num_distributed_optimizer_instances=4,
         )
         manager = object.__new__(runtime.HsdpRecoveryManager)
+        manager.recovering_generation = None
         manager.args = mock.Mock(rank=0, use_tp_pp_dp_mapping=False)
         manager.current_to_original = tuple(range(8))
         manager.prepare_pending_request = mock.Mock(return_value=plan)

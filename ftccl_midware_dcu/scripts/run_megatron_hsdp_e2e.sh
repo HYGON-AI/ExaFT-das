@@ -42,16 +42,26 @@ if ! [[ "${inner}" =~ ^[0-9]+$ ]] || (( inner <= 0 )); then
   echo "--inner must be a positive integer" >&2
   exit 2
 fi
-if [[ -z "${SLURM_JOB_ID:-}" || -z "${SLURM_JOB_NODELIST:-}" ]]; then
-  echo "run this script inside an active Slurm allocation" >&2
+if [[ -z "${FTCCL_HOSTFILE:-}" && ( -z "${SLURM_JOB_ID:-}" || -z "${SLURM_JOB_NODELIST:-}" ) ]]; then
+  echo "use an active Slurm allocation or an explicitly allocated FTCCL_HOSTFILE" >&2
   exit 2
 fi
 
 source "${repo_root}/env.sh"
 
-slots_per_node="${FTCCL_SLOTS_PER_NODE:-8}"
-host_count=$(scontrol show hostnames "${SLURM_JOB_NODELIST}" | sed '/^$/d' | wc -l | tr -d ' ')
-world_size=$((host_count * slots_per_node))
+if [[ -n "${FTCCL_HOSTFILE:-}" ]]; then
+  world_size=$(python3 - "${FTCCL_HOSTFILE}" "${script_dir}" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[2])
+from run_megatron_hsdp_real_kill_demo import parse_hostfile, hostfile_world_size
+print(hostfile_world_size(parse_hostfile(sys.argv[1])))
+PY
+)
+else
+  slots_per_node="${FTCCL_SLOTS_PER_NODE:-8}"
+  host_count=$(scontrol show hostnames "${SLURM_JOB_NODELIST}" | sed '/^$/d' | wc -l | tr -d ' ')
+  world_size=$((host_count * slots_per_node))
+fi
 if (( world_size % inner != 0 )); then
   echo "world_size=${world_size} is not divisible by inner=${inner}" >&2
   exit 2

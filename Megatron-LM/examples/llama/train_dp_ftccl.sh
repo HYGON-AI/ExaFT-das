@@ -41,10 +41,10 @@ WORLD_SIZE=${OMPI_COMM_WORLD_SIZE:-${PMI_SIZE:-${WORLD_SIZE:-1}}}
 CURRENT_DIR=$(cd "$(dirname "$0")" && pwd)
 MEGATRON_PATH=$(dirname "$(dirname "${CURRENT_DIR}")")
 
-DATA_PATH=${data_path:-/public/home/scnethpc26107/sdr/requirements/wikitext_llama3_text_document}
-TOKENIZER_MODEL_PATH=${tokenizer_path:-/public/home/scnethpc26107/sdr/requirements/llama3.1-8B}
+DATA_PATH=${data_path:-${LLAMA_DATA_PATH:-MOCK}}
+TOKENIZER_MODEL_PATH=${tokenizer_path:-${LLAMA_TOKENIZER_PATH:-MOCK}}
 CHECKPOINT_PATH=${checkpoint_path:-./ckpt_dp_ftccl}
-launch_with_binding=${launch_with_binding:-${CURRENT_DIR}/launch_with_binding.sh}
+launch_with_binding=${launch_with_binding:-${LLAMA_LAUNCH_WITH_BINDING:-${CURRENT_DIR}/launch_with_binding.sh}}
 profiling=${profiling:-none}
 
 export PYTHONPATH=${MEGATRON_PATH}:${PYTHONPATH:-}
@@ -54,7 +54,6 @@ export HSA_FORCE_FINE_GRAIN_PCIE=1
 export OMP_NUM_THREADS=1
 export GPU_MAX_HW_QUEUES=20
 export TORCHDYNAMO_DISABLE=1
-export LD_LIBRARY_PATH=/public/home/scnethpc26107/.conda/envs/ftccl/lib:/public/software/compiler/dtk-26.04/dcc/gcvm/lib:${LD_LIBRARY_PATH:-}
 
 TP=1
 PP=1

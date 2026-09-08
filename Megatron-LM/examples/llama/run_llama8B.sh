@@ -6,7 +6,13 @@ do
 done
 
 CURRENT_DIR=$( cd "$( dirname "$0" )" && pwd )
-MEGATRON_PATH=$( dirname $( dirname ${CURRENT_DIR}))
+MEGATRON_PATH=$(dirname "$(dirname "${CURRENT_DIR}")")
+NCCL_ENV=${LLAMA_ENV_SH:-}
+ENV_SETUP=:
+if [[ -n "${NCCL_ENV}" ]]; then
+    source "${NCCL_ENV}" || exit $?
+    printf -v ENV_SETUP 'source %q' "${NCCL_ENV}"
+fi
 
 hostfile_input=${1}
 node_num=${2}
@@ -93,17 +99,15 @@ GPUS=$(awk '
 HOST="$(awk 'NF && $1 !~ /^#/ {print $1; exit}' "${HOSTFILE}")"
 PORT="25900"
 
-DATA_PATH="/public/home/scnethpc26107/sdr/requirements/wikitext_llama3_text_document"
-TOKENIZER_MODEL_PATH="/public/home/scnethpc26107/sdr/requirements/llama3.1-8B"
+DATA_PATH="${LLAMA_DATA_PATH:-MOCK}"
+TOKENIZER_MODEL_PATH="${LLAMA_TOKENIZER_PATH:-MOCK}"
 CHECKPOINT_PATH="./ckpt"
-NCCL_ENV=/public/home/scnethpc26107/sdr/env.sh                           # Please adjust the variables based on the actual NET being used
-LAUNCH_WITH_BINDING=/public/home/scnethpc26107/sdr/Megatron-LM/examples/llama/launch_with_binding.sh # Please adjust the variables based on the actual NET being used
+LOG_DIR="${LLAMA_LOG_DIR:-${CURRENT_DIR}/logs}"
+mkdir -p "${LOG_DIR}"
+RUN_LOG="${LOG_DIR}/log-${HOSTS}nodes-$(date +%F-%H%M%S).log"
+LAUNCH_WITH_BINDING=${LLAMA_LAUNCH_WITH_BINDING:-${CURRENT_DIR}/launch_with_binding.sh}
 
 # Runs Llama 405B model
-eval "$($(command -v conda) shell.bash hook)"
-source ${NCCL_ENV}
-export PATH=/public/home/scnethpc26107/.conda/envs/ftccl/bin:${PATH}
-export LD_LIBRARY_PATH=/public/software/compiler/dtk-26.04/dcc/gcvm/lib:${LD_LIBRARY_PATH:-}
 export TORCHDYNAMO_DISABLE=1
 which python
 echo "LLAMA8B_WIKITEXT_RUN hostfile=${HOSTFILE} hosts=${HOSTS} slots_per_node=${SLOTS_PER_NODE} np=${GPUS} map_by=ppr:${SLOTS_PER_NODE}:node precision=bf16 data=${DATA_PATH} tokenizer=${TOKENIZER_MODEL_PATH}"
@@ -114,18 +118,15 @@ mpirun -np ${GPUS}  --hostfile ${HOSTFILE} \
                     --nooversubscribe \
                     --mca plm_rsh_no_tree_spawn 1 \
                     bash -c "
-                    eval \"\$($(command -v conda) shell.bash hook)\" && \
-                    source ${NCCL_ENV} && \
-                    export PATH=/public/home/scnethpc26107/.conda/envs/ftccl/bin:\${PATH} && \
-                    export LD_LIBRARY_PATH=/public/software/compiler/dtk-26.04/dcc/gcvm/lib:\${LD_LIBRARY_PATH:-} && \
+                    ${ENV_SETUP} && \
                     export TORCHDYNAMO_DISABLE=1 && \
-                    ./train_llama8B.sh \
+                    \"${CURRENT_DIR}/train_llama8B.sh\" \
                     ${HOST} \
                     ${PORT} \
                     --data_path=$DATA_PATH \
                     --tokenizer_path=$TOKENIZER_MODEL_PATH \
                     --checkpoint_path=$CHECKPOINT_PATH \
                     --launch_with_binding=${LAUNCH_WITH_BINDING} \
-                    --profiling=$profiling" > log-$((${GPUS} / 8))nodes-`date +%F-%H%M`.log 2>&1
+                    --profiling=$profiling" > "${RUN_LOG}" 2>&1
 
 wait

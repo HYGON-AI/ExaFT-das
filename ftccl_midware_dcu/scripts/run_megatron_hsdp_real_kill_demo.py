@@ -9,6 +9,7 @@ import random
 import shlex
 import shutil
 import signal
+import socket
 import statistics
 import subprocess
 import sys
@@ -30,6 +31,11 @@ class RecoveryArmed:
     generation: int
     iteration_durations: tuple[float, ...]
     topology_hash: str
+
+
+def run_host_command(host: str, command: str) -> None:
+    argv = ["bash", "-c", command] if host == socket.gethostname() else ["ssh", host, command]
+    subprocess.run(argv, check=True)
 
 
 @dataclass
@@ -77,7 +83,7 @@ class RankHandle:
             "exit 3; "
             "fi"
         )
-        subprocess.run(["ssh", self.host, remote], check=True)
+        run_host_command(self.host, remote)
 
 
 def read_canonical_plan(request: dict, expected_generation: int) -> CanonicalPlan:
@@ -278,10 +284,13 @@ def build_training_command(args, megatron_home: Path) -> list[str]:
         command.append("--use-tp-pp-dp-mapping")
     if args.untie_embeddings_and_output_weights:
         command.append("--untie-embeddings-and-output-weights")
+    if args.transformer_impl == "local":
+        command.extend(["--no-masked-softmax-fusion", "--no-bias-gelu-fusion",
+                        "--no-bias-dropout-fusion", "--no-rope-fusion", "--no-gradient-reduce-div-fusion"])
     return command
 
 
-def parse_args():
+def create_parser(recovery_strategies=("bypass", "rebuild-comm", "checkpoint")):
     parser = argparse.ArgumentParser(description="Run Megatron with HSDP logical-replica real SIGKILL recovery.")
     parser.add_argument("--world-size", type=int, default=8)
     parser.add_argument("--hostfile")
@@ -321,14 +330,18 @@ def parse_args():
     parser.add_argument("--failure-replica", default="random")
     parser.add_argument("--failure-delays")
     parser.add_argument("--replica-closure-mode", choices=("strict", "expand"))
-    parser.add_argument("--recovery-strategy", choices=("bypass", "rebuild-comm", "checkpoint"), default="bypass")
+    parser.add_argument("--recovery-strategy", choices=recovery_strategies, default=recovery_strategies[0])
     parser.add_argument("--no-kill", action="store_true")
     parser.add_argument("--master-addr", default="127.0.0.1")
     parser.add_argument("--master-port", type=int, default=30620)
     parser.add_argument("--timeout-seconds", type=int, default=900)
     parser.add_argument("--sync-dir", default="/tmp/ftccl_hsdp_megatron")
     parser.add_argument("--log-dir", default="/tmp/ftccl_hsdp_megatron_logs")
-    return parser.parse_args()
+    return parser
+
+
+def parse_args():
+    return create_parser().parse_args()
 
 
 def write_atomic(path: Path, text: str) -> None:
@@ -397,7 +410,7 @@ def kill_remote_rank_batch(host: str, ranks_and_handles: list[tuple[int, RankHan
             "fi"
         )
     commands.append("exit $rc")
-    subprocess.run(["ssh", host, "; ".join(commands)], check=True)
+    run_host_command(host, "; ".join(commands))
 
 
 def kill_replica_and_publish(plan: CanonicalPlan, procs, sync_dir: Path, *, timeout_seconds: int) -> float:
@@ -521,10 +534,15 @@ def wait_for_remote_rank_handles(sync_dir: Path, world_size: int, launcher_proc:
 
 
 def make_worker_script(command: list[str], base_env: dict[str, str], sync_dir: Path, log_dir: Path, project_root: Path) -> Path:
+    base_env = base_env.copy()
+    backend = base_env.get("FTCCL_BACKEND_LIBRARY") or base_env.get("FTCCL_FCCL_LIBRARY")
+    if backend:
+        base_env.update(FTCCL_BACKEND_LIBRARY=backend, FTCCL_FCCL_LIBRARY=backend)
     worker = sync_dir / "rank_worker.sh"
     env_file = project_root / "env.sh"
     midware_env = project_root / "ftccl_midware_dcu" / "scripts" / "megatron_env.sh"
     keep = [
+        "FTCCL_ENABLE", "FTCCL_BACKEND_LIBRARY", "MEGATRON_SKIP_UNIFIED_MEMORY_BUILD",
         "MASTER_ADDR", "MASTER_PORT", "WORLD_SIZE", "LD_PRELOAD", "LD_LIBRARY_PATH", "PYTHONPATH",
         "PYTHONUNBUFFERED", "PYTHONNOUSERSITE", "FTCCL_RECOVERY_MODE", "FTCCL_PATCH_ENABLE",
         "FTCCL_BYPASS_ENABLE", "FTCCL_BYPASS_DIR", "FTCCL_BYPASS_WORLD_SIZE",
@@ -573,16 +591,16 @@ def make_worker_script(command: list[str], base_env: dict[str, str], sync_dir: P
         "export RANK=${rank}",
         "export LOCAL_RANK=${local_rank}",
         "export NODE_RANK=${node_rank}",
-        "export HIP_VISIBLE_DEVICES=${FTCCL_DCU_VISIBLE_DEVICES_ORDER:-0,1,5,4,2,3,7,6}",
+        "if [[ -n \"${FTCCL_DCU_VISIBLE_DEVICES_ORDER:-}\" ]]; then",
+        "  export HIP_VISIBLE_DEVICES=${FTCCL_DCU_VISIBLE_DEVICES_ORDER}",
+        "fi",
         f"mkdir -p {shlex.quote(str(sync_dir))} {shlex.quote(str(log_dir))}",
         f"log_file={shlex.quote(str(log_dir))}/rank${{rank}}.log",
         f"proc_file={shlex.quote(str(sync_dir))}/rank_process.${{rank}}.json",
         f"exit_file={shlex.quote(str(sync_dir))}/rank_exit.${{rank}}",
         (
             f"setsid {shlex.join(command)} "
-            "--rank \"${rank}\" --world-size \"${WORLD_SIZE}\" "
             "--local-rank \"${local_rank}\" "
-            "--dist-url \"tcp://${MASTER_ADDR}:${MASTER_PORT}\" "
             "> \"${log_file}\" 2>&1 &"
         ),
         "child=$!",
@@ -616,6 +634,7 @@ def launch_hostfile_ranks(args, *, command, base_env, sync_dir, log_dir, project
     # conda environment is active, matching the original DCU launch pattern.
     mpirun_env.pop("LD_PRELOAD", None)
     mpirun_env.pop("PYTHONPATH", None)
+    mpirun_env["PRTE_MCA_state_base_error_non_zero_exit"] = "0"
     mpirun_cmd = [
         "mpirun",
         "--hostfile", str(args.hostfile),
@@ -639,10 +658,7 @@ def launch_local_ranks(args, *, command, base_env, megatron_home, log_dir):
         env = base_env.copy()
         env.update({"RANK": str(rank), "LOCAL_RANK": str(rank), "NODE_RANK": "0"})
         rank_command = command + [
-            "--rank", str(rank),
-            "--world-size", str(args.world_size),
             "--local-rank", str(rank),
-            "--dist-url", f"tcp://{args.master_addr}:{args.master_port}",
         ]
         handle = (log_dir / f"rank{rank}.log").open("wb")
         logs[rank] = handle
@@ -674,7 +690,7 @@ def main() -> int:
     project_root = midware_dir.parent
     megatron_home = Path(os.environ.get("MEGATRON_HOME", str(project_root / "Megatron-LM")))
     default_rccl = project_root / "custom-rccl-dtk-26.04" / "build_lxc" / "librccl.so"
-    fccl_library = Path(os.environ.get("FTCCL_FCCL_LIBRARY", str(default_rccl)))
+    fccl_library = Path(os.environ.get("FTCCL_BACKEND_LIBRARY") or os.environ.get("FTCCL_FCCL_LIBRARY") or str(default_rccl))
     middleware_library = Path(os.environ.get("FTCCL_MIDWARE_LIBRARY", str(midware_dir / "build_lxc_hip" / "libftccl_midware.so")))
     conda_lib = Path(os.environ.get("CONDA_PREFIX", "/public/home/scnethpc26107/.conda/envs/ftccl")) / "lib"
     dtk_gcvm_lib = Path(os.environ.get("DTK_GCVM_LIB", "/public/software/compiler/dtk-26.04/dcc/gcvm/lib"))
@@ -709,6 +725,7 @@ def main() -> int:
         "FTCCL_DETECT_CCLD_ENABLE": "0",
         "FTCCL_HSDP_CONTROL_PORT": str(args.master_port + 1),
         "FTCCL_FCCL_LIBRARY": str(fccl_library),
+        "FTCCL_BACKEND_LIBRARY": str(fccl_library),
         "NCCL_ALGO": "Ring",
         "NCCL_PROTO": "SIMPLE",
         "NCCL_DEBUG": os.environ.get("NCCL_DEBUG", "WARN"),

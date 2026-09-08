@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "run_megatron_hsdp_stress_matrix.py"
+SCRIPT = Path(__file__).parents[1] / "experiments" / "run_megatron_hsdp_stress_matrix.py"
 
 
 def load_runner():

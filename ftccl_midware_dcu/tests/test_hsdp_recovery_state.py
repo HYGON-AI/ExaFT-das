@@ -150,6 +150,26 @@ class ForwardRecoveryPlanTest(unittest.TestCase):
 
 
 class InMemoryTrainingStateTest(unittest.TestCase):
+    def test_fsdp_snapshot_uses_main_weights_before_state_dict(self):
+        model = torch.nn.Linear(2, 1, bias=False)
+        main = torch.tensor([[1.0003, 1.0007]])
+        model.weight.data.copy_(main.to(torch.bfloat16))
+        replace = mock.Mock(side_effect=lambda: model.weight.data.copy_(main))
+        wrapper = SimpleNamespace(
+            ddp_config=SimpleNamespace(use_megatron_fsdp=True),
+            module=SimpleNamespace(_replace_param_with_distributed_if_needed=replace),
+        )
+        with mock.patch.object(state, "_unwrap_model_chunks", return_value=[model]):
+            snapshot = state.InMemoryTrainingState.capture(
+                iteration=3, consumed_train_samples=12, num_floating_point_operations_so_far=0,
+                model=[wrapper], optimizer=None, opt_param_scheduler=None,
+            )
+            self.assertTrue(torch.equal(snapshot.model_state_dicts[0]["weight"], main))
+            model.weight.data.zero_()
+            snapshot.restore(args=SimpleNamespace(), model=[wrapper], optimizer=None, opt_param_scheduler=None)
+        self.assertEqual(replace.call_count, 2)
+        self.assertTrue(torch.equal(model.weight, main))
+
     def test_retargets_dtensor_state_to_the_rebuilt_mesh(self):
         from torch.distributed.tensor import DTensor
 
@@ -260,17 +280,16 @@ class InMemoryTrainingStateTest(unittest.TestCase):
             optimizer=inner,
             load_state_dict=inner.load_state_dict,
         )
-        optimizer_state = {
-            "state": {7: {"exp_avg": saved, "step": 3}},
-            "param_groups": [{"params": [7]}],
-        }
-
-        with mock.patch.object(DTensor, "from_local", return_value=rebuilt):
-            state._restore_optimizer_state(wrapper, optimizer_state)
-
-        restored = inner.load_state_dict.call_args.args[0]
-        self.assertIs(restored["state"][7]["exp_avg"], rebuilt)
-        self.assertEqual(restored["state"][7]["step"], 3)
+        for step in (3, torch.tensor(3.0)):
+            optimizer_state = {
+                "state": {7: {"exp_avg": saved, "step": step}},
+                "param_groups": [{"params": [7]}],
+            }
+            with mock.patch.object(DTensor, "from_local", return_value=rebuilt):
+                state._restore_optimizer_state(wrapper, optimizer_state)
+            restored = inner.load_state_dict.call_args.args[0]
+            self.assertIs(restored["state"][7]["exp_avg"], rebuilt)
+            self.assertIs(restored["state"][7]["step"], step)
 
     def test_captures_megatron_fsdp_state_from_each_chained_optimizer(self):
         first_state = {"state": {0: {"exp_avg": torch.ones(1)}}, "param_groups": []}

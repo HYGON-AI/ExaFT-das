@@ -2,7 +2,6 @@ import importlib.util
 from pathlib import Path
 import signal
 import sys
-from types import SimpleNamespace
 from unittest import mock
 
 
@@ -22,25 +21,10 @@ def load_launcher():
 
 def test_training_command_uses_direct_megatron_entrypoint():
     launcher = load_launcher()
-    args = SimpleNamespace(
-        num_layers=2,
-        hidden_size=128,
-        ffn_hidden_size=512,
-        num_attention_heads=4,
-        seq_length=64,
-        vocab_size=4096,
-        train_iters=10,
-        tp=2,
-        pp=1,
-        cp=1,
-        ep=2,
-        num_experts=4,
-        num_distributed_optimizer_instances=2,
-        sequence_parallel=True,
-        use_tp_pp_dp_mapping=False,
-        untie_embeddings_and_output_weights=False,
-        log_dir="/tmp/hsdp-test",
-    )
+    args = launcher.create_parser().parse_args([
+        "--train-iters", "10", "--tp", "2", "--ep", "2", "--num-experts", "4",
+        "--num-distributed-optimizer-instances", "2", "--sequence-parallel", "--log-dir", "/tmp/hsdp-test",
+    ])
 
     command = launcher.build_training_command(args, Path("/workspace/Megatron-LM"))
 
@@ -49,6 +33,72 @@ def test_training_command_uses_direct_megatron_entrypoint():
     assert command[command.index("--expert-model-parallel-size") + 1] == "2"
     assert "--sequence-parallel" in command
     assert command[command.index("--num-experts") + 1] == "4"
+
+
+def test_local_workers_use_environment_rendezvous(tmp_path):
+    launcher = load_launcher()
+    args = launcher.create_parser().parse_args(["--world-size", "2"])
+    env = {"WORLD_SIZE": "2", "MASTER_ADDR": "127.0.0.1", "MASTER_PORT": "30900"}
+    with mock.patch.object(launcher.subprocess, "Popen") as popen:
+        _, logs = launcher.launch_local_ranks(
+            args, command=["python3", "pretrain_gpt.py"], base_env=env,
+            megatron_home=tmp_path, log_dir=tmp_path,
+        )
+    for log in logs.values():
+        log.close()
+    for rank, call in enumerate(popen.call_args_list):
+        command = call.args[0]
+        assert not {"--rank", "--world-size", "--dist-url"}.intersection(command)
+        assert call.kwargs["env"] == dict(env, RANK=str(rank), LOCAL_RANK=str(rank), NODE_RANK="0")
+
+
+def test_local_training_command_reuses_unfused_dcu_arguments():
+    launcher = load_launcher()
+    flags = {"--no-masked-softmax-fusion", "--no-bias-gelu-fusion",
+             "--no-bias-dropout-fusion", "--no-rope-fusion", "--no-gradient-reduce-div-fusion"}
+    for implementation in ("local", "transformer_engine"):
+        args = launcher.create_parser().parse_args(["--transformer-impl", implementation])
+        command = launcher.build_training_command(args, Path("/workspace/Megatron-LM"))
+        assert flags.intersection(command) == (flags if implementation == "local" else set())
+
+
+def test_hostfile_worker_uses_environment_rendezvous(tmp_path):
+    launcher = load_launcher()
+    worker = launcher.make_worker_script(
+        ["python3", "pretrain_gpt.py"],
+        {"WORLD_SIZE": "4", "MASTER_ADDR": "node-a", "MASTER_PORT": "30900"},
+        tmp_path, tmp_path, tmp_path,
+    ).read_text()
+    assert "--rank " not in worker and "--world-size " not in worker and "--dist-url " not in worker
+    assert "export RANK=${rank}" in worker
+    assert "export WORLD_SIZE=4" in worker
+    assert "export MASTER_ADDR=node-a" in worker
+
+
+def test_local_host_commands_do_not_require_an_ssh_daemon():
+    launcher = load_launcher()
+    with mock.patch.object(launcher.socket, "gethostname", return_value="node-a"):
+        for host, expected in (("node-a", ["bash", "-c", "command"]),
+                               ("node-b", ["ssh", "node-b", "command"])):
+            with mock.patch.object(launcher.subprocess, "run") as run:
+                launcher.run_host_command(host, "command")
+            run.assert_called_once_with(expected, check=True)
+
+
+def test_mpi_launcher_keeps_survivors_after_expected_nonzero_exit(tmp_path):
+    launcher = load_launcher()
+    args = launcher.create_parser().parse_args(["--world-size", "2", "--hostfile", "hosts"])
+    with (
+        mock.patch.object(launcher.subprocess, "Popen") as popen,
+        mock.patch.object(launcher, "wait_for_remote_rank_handles", return_value={}),
+    ):
+        _, _, log = launcher.launch_hostfile_ranks(
+            args, command=["python3", "pretrain_gpt.py"], base_env={},
+            sync_dir=tmp_path, log_dir=tmp_path, project_root=tmp_path,
+            host_entries=(("node-a", 2),),
+        )
+    log.close()
+    assert popen.call_args.kwargs["env"]["PRTE_MCA_state_base_error_non_zero_exit"] == "0"
 
 
 def test_failure_plan_uses_middleware_rank_spaces():
@@ -100,7 +150,7 @@ def test_kill_is_published_only_after_every_victim_exits(tmp_path):
         def poll(self):
             return exit_codes[self.rank]
 
-    procs = {2: Process(2), 3: Process(3)}
+    procs = {rank: launcher.RankHandle(rank, proc=Process(rank)) for rank in (2, 3)}
     plan = launcher.CanonicalPlan(1, (2, 3), (2, 3), (0, 1, 4, 5, 6, 7))
 
     def killpg(pid, sig):

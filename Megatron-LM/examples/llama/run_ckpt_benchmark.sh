@@ -2,9 +2,9 @@
 set -euo pipefail
 
 CURRENT_DIR=$(cd "$(dirname "$0")" && pwd)
-REPO_ROOT=/public/home/scnethpc26107/sdr/ftccl-lxc
+REPO_ROOT=${FTCCL_ROOT:-$(cd "${CURRENT_DIR}/../../.." && pwd)}
 
-PARTITION=hpctest04
+PARTITION=""
 NODES=""
 MODEL=8B
 PARALLEL_MODE=dp
@@ -13,17 +13,17 @@ CHECKPOINT_PATH=""
 TRAIN_ITERS=""
 SAVE_INTERVAL=""
 TIME_LIMIT=02:00:00
-JOB_NAME=lxc-ckpt
+JOB_NAME=ftccl-ckpt
 DRY_RUN=0
 SUBMIT=0
 EXTRA_ARGS=()
 
 usage() {
     cat <<USAGE
-Usage: bash run_ckpt_benchmark.sh --submit|--dry-run --nodes N [options]
+Usage: bash run_ckpt_benchmark.sh --submit|--dry-run --partition NAME --nodes N [options]
 
 Options:
-  --partition NAME            Slurm partition, e.g. hpctest04 or hpctest06 (default: hpctest04)
+  --partition NAME            Slurm partition on your cluster (required)
   --nodes N                   Number of nodes to request and run
   --model 8B|70B|405B          Llama script family (default: 8B)
   --parallel-mode dp|hsdp      Megatron training parallel mode (default: dp)
@@ -32,14 +32,14 @@ Options:
   --train-iters N              Override train iterations
   --save-interval N            Override save interval
   --time HH:MM:SS              Slurm time limit (default: 02:00:00)
-  --job-name NAME              Slurm job name (default: lxc-ckpt)
+  --job-name NAME              Slurm job name (default: ftccl-ckpt)
   --submit                     Submit sbatch job
   --dry-run                    Print generated sbatch script, do not submit
   --                           Pass remaining args through to run_llama*.sh/train_llama*.sh
 
 Examples:
-  bash run_ckpt_benchmark.sh --submit --partition hpctest04 --nodes 8 --model 8B --parallel-mode hsdp --ckpt-mode save --train-iters 2 --save-interval 1 --checkpoint_path /path/to/ckpt
-  bash run_ckpt_benchmark.sh --submit --nodes 8 --model 8B --parallel-mode hsdp --ckpt-mode load --train-iters 1 --checkpoint_path /path/to/ckpt
+  bash run_ckpt_benchmark.sh --dry-run --partition YOUR_PARTITION --nodes 8 --model 70B --parallel-mode dp --ckpt-mode save --train-iters 2 --save-interval 2 --checkpoint_path /path/to/ckpt
+  bash run_ckpt_benchmark.sh --dry-run --partition YOUR_PARTITION --nodes 8 --model 70B --parallel-mode dp --ckpt-mode load --train-iters 3 --checkpoint_path /path/to/ckpt
 USAGE
 }
 
@@ -73,8 +73,8 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if [[ -z "${NODES}" ]]; then
-    echo "--nodes is required" >&2
+if [[ -z "${NODES}" || -z "${PARTITION}" ]]; then
+    echo "--nodes and --partition are required" >&2
     usage >&2
     exit 1
 fi
@@ -138,8 +138,10 @@ cat > "${SBATCH_FILE}" <<SBATCH
 #SBATCH -e ${RUN_ROOT}/slurm-%j.err
 
 set -euo pipefail
-cd ${CURRENT_DIR}
-source ${REPO_ROOT}/env.sh
+cd "${CURRENT_DIR}"
+if [[ -n "\${LLAMA_ENV_SH:-}" ]]; then
+    source "\${LLAMA_ENV_SH}"
+fi
 HOSTFILE=${RUN_ROOT}/hostfile
 srun hostname | sort -u > "\${HOSTFILE}"
 HOST_COUNT=\$(awk 'NF && \$1 !~ /^#/ {count++} END {print count+0}' "\${HOSTFILE}")

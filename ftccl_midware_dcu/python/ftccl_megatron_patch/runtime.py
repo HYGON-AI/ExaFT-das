@@ -481,7 +481,7 @@ def _install_pp_fsdp_mesh_adapter() -> None:
 
 
 def _find_fccl_library() -> str | None:
-    explicit = os.environ.get("FTCCL_FCCL_LIBRARY")
+    explicit = os.environ.get("FTCCL_BACKEND_LIBRARY") or os.environ.get("FTCCL_FCCL_LIBRARY")
     if explicit:
         return explicit
     return ctypes.util.find_library("nccl")
@@ -1386,6 +1386,8 @@ def _train_with_hsdp_recovery(
         return HSDP_RUNTIME.original_build_data_iterators(HSDP_RUNTIME.dataset_provider)
 
     def refresh_training_hooks(rebuilt_model, rebuilt_optimizer) -> None:
+        nonlocal config
+        config = training.get_model_config(rebuilt_model[0])
         for model_module in rebuilt_model:
             model_module.train()
         config.grad_scale_func = (
@@ -1575,6 +1577,11 @@ def _train_with_hsdp_recovery(
                 result,
                 target_iteration=target_train_iters,
             )
+            # Keep rank 0's TCPStore alive until every survivor has finished
+            # its final request poll and left the training loop.
+            import torch.distributed as dist
+
+            dist.barrier()
             state.log(
                 "Megatron training completed "
                 f"iteration={completed_iteration} target={target_train_iters} "

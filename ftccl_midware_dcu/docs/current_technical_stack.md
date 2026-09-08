@@ -45,7 +45,7 @@ Megatron-LM training script
 - `python/ftccl_megatron_patch/runtime.py`：训练期 runtime 状态、dataloader 重建、rollback、梯度补偿。
 - `python/ftccl_megatron_patch/state.py`：共享控制目录读取、survivor view 计算、marker 同步。
 - `scripts/run_smoke.sh`：C 层 all-reduce smoke test。
-- `scripts/run_megatron_real_kill_demo.py`：真实 SIGKILL victim rank 的 supervisor demo。
+- `tests/run_megatron_real_kill_demo.py`：真实 SIGKILL victim rank 的 DP 回归 supervisor。
 
 ## 3. 统一 Bypass 控制面
 
@@ -384,7 +384,7 @@ FTCCL_PATCH_GRAD_COMPENSATION=survivor_global_batch
 `torchrun` 默认会把任意 worker 死亡视为整个 job 失败。为了验证真实 victim rank `SIGKILL` 后 survivor 继续运行，当前 demo 使用外部 supervisor 启动 8 个独立 rank：
 
 ```text
-scripts/run_megatron_real_kill_demo.py
+tests/run_megatron_real_kill_demo.py
 ```
 
 基本流程：
@@ -420,27 +420,12 @@ scripts/run_megatron_real_kill_demo.py
 - bypass rank 7 时，sum 从 8-rank 语义变成 7-rank survivor 语义。
 - bypass rank 3 时，验证 survivor rank 映射不是只适用于最后一个 rank。
 
-### Megatron 逻辑下线 demo
-
-脚本：
-
-```bash
-./scripts/run_megatron_fault_tolerance_demo.sh
-```
-
-意义：
-
-- Megatron 仍按原参数启动。
-- victim rank 可使用 `noop` 逻辑隔离。
-- survivor ranks 底层通信域收缩后继续训练。
-- Python 层可应用 survivor DP view 和 dataloader rebuild。
-
 ### Megatron 真实 kill demo
 
 脚本：
 
 ```bash
-./scripts/run_megatron_real_kill_demo.py \
+python3 tests/run_megatron_real_kill_demo.py \
   --log-dir /tmp/ftccl_real_kill_logs \
   --sync-dir /tmp/ftccl_bypass_real \
   --master-port 6047

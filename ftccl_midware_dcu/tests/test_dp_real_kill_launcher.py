@@ -1,7 +1,7 @@
 from pathlib import Path
 
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "run_megatron_real_kill_demo.py"
+SCRIPT = Path(__file__).with_name("run_megatron_real_kill_demo.py")
 MIDDLEWARE_SOURCE = Path(__file__).parents[1] / "src" / "ftccl_midware.cpp"
 SMOKE_SCRIPT = Path(__file__).parents[1] / "scripts" / "run_smoke.sh"
 

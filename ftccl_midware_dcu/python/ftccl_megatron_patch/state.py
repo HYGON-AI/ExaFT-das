@@ -56,7 +56,7 @@ class BypassView:
 
 
 def enabled() -> bool:
-    return _env_flag("FTCCL_PATCH_ENABLE", True)
+    return _env_flag("FTCCL_ENABLE", True) and _env_flag("FTCCL_PATCH_ENABLE", True)
 
 
 def recovery_mode() -> str:
@@ -1146,6 +1146,14 @@ def _unwrap_model_chunks(model):
     return unwrapped if isinstance(unwrapped, list) else [unwrapped]
 
 
+def _prepare_megatron_fsdp_state(model):
+    for chunk in model if isinstance(model, list) else [model]:
+        if getattr(getattr(chunk, "ddp_config", None), "use_megatron_fsdp", False):
+            # Float16Module.state_dict skips FSDP's pre-hook. Expose FP32
+            # optimizer/main-weight shards before capturing or restoring them.
+            chunk.module._replace_param_with_distributed_if_needed()
+
+
 def _align_state_dict_keys(state_dict, target_state_dict):
     if state_dict.keys() == target_state_dict.keys():
         return state_dict
@@ -1693,7 +1701,7 @@ def _retarget_optimizer_state_dict(optimizer_state, inner_optimizer):
         else:
             retargeted_state[param_id] = _retarget_dtensor_state_dict(
                 param_state,
-                {name: target for name in param_state},
+                {name: target for name in param_state if name != "step"},
             )
 
     retargeted = dict(optimizer_state)
@@ -1754,6 +1762,7 @@ class InMemoryTrainingState:
     ):
         import torch
 
+        _prepare_megatron_fsdp_state(model)
         cuda_rng = torch.cuda.get_rng_state() if torch.cuda.is_available() else None
         return cls(
             iteration=int(iteration),
@@ -1774,6 +1783,7 @@ class InMemoryTrainingState:
     def restore(self, *, args, model, optimizer, opt_param_scheduler) -> None:
         import torch
 
+        _prepare_megatron_fsdp_state(model)
         chunks = _unwrap_model_chunks(model)
         if len(chunks) != len(self.model_state_dicts):
             raise ValueError("model chunk count changed across forward recovery")

@@ -44,7 +44,7 @@ ftccl_midware/python/ftccl_megatron_patch/installer.py
 ftccl_midware/scripts/run_megatron_hsdp_real_kill_demo.py
   只负责启动 ranks、指定 logical replica/故障次数、执行 SIGKILL 和汇总结果。
 
-ftccl_midware/scripts/run_megatron_hsdp_stress_matrix.py
+ftccl_midware_dcu/experiments/run_megatron_hsdp_stress_matrix.py
   只负责 TP/PP/CP/EP 组合编排、日志目录和 JSONL 结果汇总。
 ```
 
@@ -92,15 +92,15 @@ python3 scripts/run_megatron_hsdp_real_kill_demo.py \
 ## 全排列压力测试命令
 
 ```bash
-cd /workspace/ftccl-hsdp/ftccl_midware
+cd /path/to/ftccl/ftccl_midware_dcu
 
-python3 scripts/run_megatron_hsdp_stress_matrix.py \
+python3 experiments/run_megatron_hsdp_stress_matrix.py \
   --phase small \
   --results-dir /tmp/ftccl_hsdp_stress_20260621 \
   --start-port 63000 \
   --resume
 
-python3 scripts/run_megatron_hsdp_stress_matrix.py \
+python3 experiments/run_megatron_hsdp_stress_matrix.py \
   --phase large \
   --results-dir /tmp/ftccl_hsdp_stress_20260621 \
   --start-port 64000 \

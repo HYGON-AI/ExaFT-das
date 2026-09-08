@@ -17,7 +17,7 @@
 - Python patch 层将 `global_batch_size` 从 128 重配为 126，以满足 `micro_batch_size * survivor_dp_size` 整除。
 - Python patch 层在训练取 batch 时重建 survivor dataloader，survivor ranks 使用 7-way sampler。
 - victim rank 当前仍采用 `FTCCL_BYPASS_VICTIM_MODE=noop`，这是逻辑下线 demo，不是真实进程死亡。
-- 验证脚本：`scripts/run_megatron_fault_tolerance_demo.sh`。
+- 本节记录历史逻辑下线验证；对应旧 demo 脚本已移除。
 
 ## 结论
 

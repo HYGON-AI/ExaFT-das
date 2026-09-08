@@ -5,19 +5,31 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="${FTCCl_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
 source "${repo_root}/env.sh"
 
-if [[ -z "${SLURM_JOB_ID:-}" || -z "${SLURM_JOB_NODELIST:-}" ]]; then
-  echo "run this script inside an active Slurm allocation" >&2
+strategy="${FTCCL_HSDP_RECOVERY_STRATEGY:-bypass}"
+launcher_args=("$@")
+for ((i=0; i<${#launcher_args[@]}; i++)); do
+  case "${launcher_args[i]}" in
+    --recovery-strategy) strategy="${launcher_args[i+1]:?missing recovery strategy}" ;;
+    --recovery-strategy=*) strategy="${launcher_args[i]#*=}" ;;
+  esac
+done
+
+if [[ -z "${FTCCL_HOSTFILE:-}" && ( -z "${SLURM_JOB_ID:-}" || -z "${SLURM_JOB_NODELIST:-}" ) ]]; then
+  echo "use an active Slurm allocation or an explicitly allocated FTCCL_HOSTFILE" >&2
   exit 2
 fi
 
 midware_dir="${repo_root}/ftccl_midware_dcu"
 runner="${midware_dir}/scripts/run_megatron_hsdp_real_kill_demo.py"
+if [[ "${strategy}" == "migrate" ]]; then
+  runner="${midware_dir}/scripts/run_megatron_migration_demo.py"
+fi
 if [[ ! -f "${runner}" ]]; then
   echo "missing launcher: ${runner}" >&2
   exit 2
 fi
 
-run_root="${FTCCL_RUN_ROOT:-${repo_root}/runs/jobs/${SLURM_JOB_ID}}"
+run_root="${FTCCL_RUN_ROOT:-${repo_root}/runs/jobs/${SLURM_JOB_ID:-manual}}"
 host_dir="${run_root}/hostfiles"
 log_root="${run_root}/logs/megatron-hsdp-multinode"
 sync_root="${run_root}/sync/megatron-hsdp-multinode"
@@ -25,13 +37,48 @@ mkdir -p "${host_dir}" "${log_root}" "${sync_root}"
 
 slots_per_node="${FTCCL_SLOTS_PER_NODE:-8}"
 hostfile="${host_dir}/megatron_hsdp_hosts"
-: > "${hostfile}"
-while IFS= read -r node; do
-  printf '%s slots=%s\n' "${node}" "${slots_per_node}" >> "${hostfile}"
-done < <(scontrol show hostnames "${SLURM_JOB_NODELIST}")
+if [[ -n "${FTCCL_HOSTFILE:-}" ]]; then
+  cp "${FTCCL_HOSTFILE}" "${hostfile}"
+else
+  : > "${hostfile}"
+  while IFS= read -r node; do
+    printf '%s slots=%s\n' "${node}" "${slots_per_node}" >> "${hostfile}"
+  done < <(scontrol show hostnames "${SLURM_JOB_NODELIST}")
+fi
+
+migration_args=()
+if [[ "${strategy}" == "migrate" ]]; then
+  spare_hostfile="${host_dir}/megatron_migration_spares"
+  if [[ -n "${FTCCL_SPARE_HOSTFILE:-}" ]]; then
+    cp "${FTCCL_SPARE_HOSTFILE}" "${spare_hostfile}"
+  elif [[ -n "${FTCCL_HOSTFILE:-}" ]]; then
+    echo "explicit training hostfile requires FTCCL_SPARE_HOSTFILE for migration" >&2
+    exit 2
+  else
+    if (( $(wc -l < "${hostfile}") < 2 )); then
+      echo "migration needs at least one training node and one spare node" >&2
+      exit 2
+    fi
+    tail -n1 "${hostfile}" > "${spare_hostfile}"
+    sed '$d' "${hostfile}" > "${hostfile}.training"
+    mv "${hostfile}.training" "${hostfile}"
+  fi
+  migration_args+=(--recovery-strategy migrate --spare-hostfile "${spare_hostfile}"
+    --spare-device "${FTCCL_MIGRATION_SPARE_DEVICE:-0}"
+    --snapshot-iteration "${FTCCL_MIGRATION_SNAPSHOT_ITERATION:-3}")
+  if [[ -n "${FTCCL_MIGRATION_RUN_DIR:-}" ]]; then
+    migration_args+=(--run-dir "${FTCCL_MIGRATION_RUN_DIR}")
+  fi
+fi
 
 host_count=$(wc -l < "${hostfile}" | tr -d ' ')
-world_size=$((host_count * slots_per_node))
+world_size=$(python3 - "${hostfile}" "${script_dir}" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[2])
+from run_megatron_hsdp_real_kill_demo import parse_hostfile, hostfile_world_size
+print(hostfile_world_size(parse_hostfile(sys.argv[1])))
+PY
+)
 if [[ -n "${FTCCL_WORLD_SIZE:-}" && "${FTCCL_WORLD_SIZE}" -ne "${world_size}" ]]; then
   echo "FTCCL_WORLD_SIZE=${FTCCL_WORLD_SIZE} does not match hostfile world=${world_size}" >&2
   exit 2
@@ -54,7 +101,7 @@ else
   run_name="real-kill"
 fi
 
-master_addr="${FTCCL_MASTER_ADDR:-$(head -n1 "${hostfile}" | awk '{print $1}')}"
+master_addr="${FTCCL_MASTER_ADDR:-$(awk 'NF && $1 !~ /^#/ {print $1; exit}' "${hostfile}")}"
 master_port="${FTCCL_MASTER_PORT:-30630}"
 run_id="$(date +%Y%m%d_%H%M%S)_${run_name}"
 sync_dir="${sync_root}/${run_id}"
@@ -65,7 +112,7 @@ export FTCCL_FCCL_LIBRARY="${FTCCL_FCCL_LIBRARY:-${FTCCl_RCCL_HOME}/librccl.so}"
 export FTCCL_MIDWARE_LIBRARY="${FTCCL_MIDWARE_LIBRARY:-${midware_dir}/build_lxc_hip/libftccl_midware.so}"
 export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCl_ROOT}/Megatron-LM}"
 
-echo "FTCCL_MEGATRON_HSDP_MULTINODE job=${SLURM_JOB_ID} nodes=${SLURM_JOB_NODELIST} world=${world_size} instances=${instances} hostfile=${hostfile} run=${run_id}"
+echo "FTCCL_MEGATRON_HSDP_MULTINODE job=${SLURM_JOB_ID:-manual} nodes=${SLURM_JOB_NODELIST:-hostfile} world=${world_size} instances=${instances} hostfile=${hostfile} run=${run_id}"
 cat "${hostfile}"
 
 python3 "${runner}" \
@@ -107,4 +154,5 @@ python3 "${runner}" \
   ${FTCCL_SEQUENCE_PARALLEL:+--sequence-parallel} \
   ${FTCCL_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS:+--untie-embeddings-and-output-weights} \
   ${FTCCL_USE_TP_PP_DP_MAPPING:+--use-tp-pp-dp-mapping} \
+  "${migration_args[@]}" \
   "$@"

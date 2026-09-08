@@ -2,7 +2,7 @@
 set -euo pipefail
 
 CURRENT_DIR=$(cd "$(dirname "$0")" && pwd)
-FTCCL_REPO=/public/home/scnethpc26107/sdr/ftccl
+FTCCL_REPO=${FTCCL_ROOT:-$(cd "${CURRENT_DIR}/../../.." && pwd)}
 MIDWARE_DIR=${FTCCL_MIDWARE_DIR:-${FTCCL_REPO}/ftccl_midware_dcu}
 SUPERVISOR=${MIDWARE_DIR}/scripts/run_megatron_real_kill_demo.py
 

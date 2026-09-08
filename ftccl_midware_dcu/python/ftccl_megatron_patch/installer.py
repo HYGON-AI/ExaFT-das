@@ -351,7 +351,16 @@ def install() -> None:
     if RUNTIME.installed or not state.enabled():
         return
     if state.recovery_mode() == "hsdp":
-        _install_hsdp_training_patch()
+        strategy = os.environ.get("FTCCL_HSDP_RECOVERY_STRATEGY")
+        if strategy in {"migrate", "car"}:
+            from .migration_runtime import install_migration_runtime
+
+            if strategy == "car":
+                install_migration_runtime(car_mode=True)
+            else:
+                install_migration_runtime()
+        else:
+            _install_hsdp_training_patch()
     else:
         _install_parallel_state_patch()
         _install_dataloader_patch()
