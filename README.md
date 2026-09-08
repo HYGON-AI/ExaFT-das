@@ -3,15 +3,17 @@
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 FTCCL is a fault-tolerant collective communication framework for distributed
-training on DCU/RCCL systems. It provides two recovery mechanisms:
+training on DCU/RCCL systems. Its recovery workflow provides three paths:
 
+- **Framework checkpoint** restarts the job from the latest complete Megatron
+  checkpoint and restores the saved training state.
 - **Bypass** removes the failed replica, rebuilds the surviving communication
   and training groups, and continues with a smaller world size.
 - **Migration** restores the failed rank on a spare device while keeping the
   world size and surviving worker processes unchanged.
 
-DP and HSDP share the same launch and recovery implementation. Checkpoint
-restart is included as the baseline used by the validation workflow.
+DP and HSDP share the same launch and recovery implementation. Framework
+checkpoint, bypass, and migration use the common validation workflow below.
 
 ## Repository structure
 
@@ -187,7 +189,7 @@ Checkpoint, bypass, and migration validation entries are kept together under
 
 | Recovery path | Demo | End-to-end validation |
 | --- | --- | --- |
-| Checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
+| Framework checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
 | Bypass | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy bypass` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy bypass` |
 | Migration | `run_megatron_migration_demo.py` | `run_megatron_migration_e2e.sh` |
 
@@ -241,7 +243,7 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
-# Checkpoint-restart baseline
+# Framework checkpoint recovery
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy checkpoint
@@ -359,7 +361,7 @@ placement settings for every compared recovery method. Record:
 - training and spare hostfiles, parallel topology, and model configuration;
 - the failure rank or replica and injection point;
 - complete per-rank logs and the first successful post-failure optimizer step;
-- checkpoint size and full-state save/load time for the checkpoint baseline;
+- checkpoint size and full-state save/load time for framework checkpoint recovery;
 - `Detect + Rebuild` and end-to-end `Recovery time` using the same recovery
   completion boundary for all systems.
 

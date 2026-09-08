@@ -2,15 +2,17 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-FTCCL 是面向 DCU/RCCL 分布式训练的容错集合通信框架，提供两种故障恢复机制：
+FTCCL 是面向 DCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
 
+- **框架 Checkpoint** 使用 Megatron 自身的 checkpoint 机制重启作业，并从最近一次完整
+  checkpoint 恢复训练状态。
 - **Bypass** 移除故障副本，重建存活通信组和训练组，并以缩小后的 world size
   继续训练。
 - **Migration** 在备用设备上恢复故障 rank，保持 world size 不变，存活 worker
   进程不重启。
 
-DP 和 HSDP 共用同一套启动与恢复实现。验证流程同时提供 checkpoint
-重启作为对照基线。
+DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass 和 migration
+使用下文的统一验证流程。
 
 ## 仓库结构
 
@@ -181,7 +183,7 @@ Checkpoint、bypass 和 migration 的验证入口集中在
 
 | 恢复路径 | Demo | 端到端验证 |
 | --- | --- | --- |
-| Checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
+| 框架 Checkpoint | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy checkpoint` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy checkpoint` |
 | Bypass | `run_megatron_hsdp_real_kill_demo.py --recovery-strategy bypass` | `run_megatron_hsdp_e2e.sh --mode real-kill --recovery-strategy bypass` |
 | Migration | `run_megatron_migration_demo.py` | `run_megatron_migration_e2e.sh` |
 
@@ -231,7 +233,7 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
-# Checkpoint 重启基线
+# 框架 Checkpoint 恢复
 bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy checkpoint
@@ -341,7 +343,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 - 训练与备用 hostfile、并行拓扑和模型配置；
 - 故障 rank 或 replica 以及注入时刻；
 - 完整的各 rank 日志和故障后首个成功优化器步；
-- checkpoint 基线的文件大小和完整状态保存/加载时间；
+- 框架 checkpoint 恢复的文件大小和完整状态保存/加载时间；
 - 使用相同恢复完成边界统计各系统的 `Detect + Rebuild` 和端到端
   `Recovery time`。
 
