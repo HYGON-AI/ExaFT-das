@@ -5,25 +5,10 @@ import hashlib
 import json
 from math import isfinite
 
-from .car import BypassCost, CheckpointCost, MigrationCost, Throughput
+from .recovery_strategy import default_registry
 
 
 _SCHEMA = "ftccl.car.profile.v1"
-_PHASES = {
-    "checkpoint": (
-        "restart_seconds",
-        "bandwidth_bytes_per_second",
-        "init_seconds",
-    ),
-    "bypass": ("reconfigure_seconds", "adapt_seconds"),
-    "migration": (
-        "allocate_seconds",
-        "bandwidth_bytes_per_second",
-        "join_seconds",
-        "adapt_seconds",
-    ),
-}
-_CONFIGURATION_FIELDS = {"topology", "throughput", *_PHASES}
 
 
 def configuration_id(topology: dict) -> str:
@@ -58,20 +43,11 @@ def _state_bytes(name: str, value):
     return value
 
 
-def _validate_phase(strategy: str, name: str, value):
-    if name not in _PHASES[strategy]:
-        raise ValueError(f"{strategy}: unknown recovery phase {name}")
-    return _number(
-        f"{strategy}.{name}",
-        value,
-        positive=name == "bandwidth_bytes_per_second",
-    )
-
-
 class CostModel:
     """Store and update measurements for exact CAR configurations."""
 
-    def __init__(self, data: dict):
+    def __init__(self, data: dict, *, registry=None):
+        self.registry = default_registry() if registry is None else registry
         if not isinstance(data, dict) or data.get("schema") != _SCHEMA:
             raise ValueError(f"profile schema must be {_SCHEMA}")
         if set(data) != {"schema", "configurations"}:
@@ -84,11 +60,10 @@ class CostModel:
         for identifier, record in self._data["configurations"].items():
             self._validate_record(identifier, record)
 
-    @staticmethod
-    def _validate_record(identifier, record):
+    def _validate_record(self, identifier, record):
         if not isinstance(identifier, str) or not isinstance(record, dict):
             raise ValueError("each profile configuration must be an object")
-        if set(record) - _CONFIGURATION_FIELDS:
+        if set(record) - {"topology", "throughput", *(name for name, _ in self.registry.items())}:
             raise ValueError("profile configuration contains unknown fields")
         topology = record.get("topology")
         if not isinstance(topology, dict):
@@ -97,73 +72,41 @@ class CostModel:
             raise ValueError("profile configuration id does not match topology")
         if "throughput" in record:
             _number("throughput", record["throughput"], positive=True)
-        for strategy, names in _PHASES.items():
+        for strategy, implementation in self.registry.items():
             if strategy not in record:
                 continue
             measurements = record[strategy]
             if not isinstance(measurements, dict):
                 raise ValueError(f"{strategy} measurements must be a dictionary")
-            unknown = set(measurements) - set(names)
-            if unknown:
-                raise ValueError(f"{strategy} contains unknown recovery phases")
+            profile = getattr(implementation, "profile", None)
+            if profile is None and measurements:
+                raise ValueError(f"{strategy} has no measurement adapter")
             for name, value in measurements.items():
-                _validate_phase(strategy, name, value)
+                profile.validate(name, value)
 
     def costs(self, topologies: dict[str, dict], state_bytes: dict[str, int]) -> dict:
-        """Return only complete estimates backed by exact measurements."""
+        """Build measured inputs through each registered strategy's profile adapter."""
         if not isinstance(topologies, dict) or not isinstance(state_bytes, dict):
             raise ValueError("topologies and state_bytes must be dictionaries")
-        unknown_topologies = set(topologies) - set(_PHASES)
-        unknown_state = set(state_bytes) - {"checkpoint", "migration"}
-        if unknown_topologies or unknown_state:
-            raise ValueError("unknown CAR strategy")
+        registered = dict(self.registry.items())
+        for name in set(topologies) | set(state_bytes):
+            self.registry[name]
         for strategy, value in state_bytes.items():
+            spec = getattr(registered[strategy], "profile", None)
+            if spec is None or not spec.uses_state:
+                raise ValueError(f"{strategy}: unexpected state bytes")
             _state_bytes(f"{strategy}.state_bytes", value)
-
-        result = {strategy: None for strategy in _PHASES}
-        for strategy, required in _PHASES.items():
-            if strategy not in topologies:
+        result = {name: None for name in registered}
+        for name, topology in topologies.items():
+            spec = getattr(registered[name], "profile", None)
+            if spec is None:
                 continue
-            identifier = configuration_id(topologies[strategy])
+            identifier = configuration_id(topology)
             record = self._data["configurations"].get(identifier)
-            if record is None or "throughput" not in record:
+            if record is None or "throughput" not in record or name not in record:
                 continue
-            measurements = record.get(strategy)
-            if not isinstance(measurements, dict) or any(
-                name not in measurements for name in required
-            ):
-                continue
-            if strategy in ("checkpoint", "migration") and strategy not in state_bytes:
-                continue
-
-            throughput = Throughput(record["throughput"], "samples", identifier)
-            if strategy == "checkpoint":
-                result[strategy] = CheckpointCost(
-                    restart_seconds=measurements["restart_seconds"],
-                    state_bytes=state_bytes[strategy],
-                    bandwidth_bytes_per_second=measurements[
-                        "bandwidth_bytes_per_second"
-                    ],
-                    init_seconds=measurements["init_seconds"],
-                    throughput=throughput,
-                )
-            elif strategy == "bypass":
-                result[strategy] = BypassCost(
-                    reconfigure_seconds=measurements["reconfigure_seconds"],
-                    adapt_seconds=measurements["adapt_seconds"],
-                    throughput=throughput,
-                )
-            else:
-                result[strategy] = MigrationCost(
-                    allocate_seconds=measurements["allocate_seconds"],
-                    state_bytes=state_bytes[strategy],
-                    bandwidth_bytes_per_second=measurements[
-                        "bandwidth_bytes_per_second"
-                    ],
-                    join_seconds=measurements["join_seconds"],
-                    adapt_seconds=measurements["adapt_seconds"],
-                    throughput=throughput,
-                )
+            measurements = dict(record[name], throughput=record["throughput"])
+            result[name] = spec.cost(measurements, identifier, state_bytes.get(name))
         return result
 
     def _record(self, topology: dict) -> dict:
@@ -183,12 +126,13 @@ class CostModel:
         self._record(topology)["throughput"] = throughput
 
     def observe_recovery(self, strategy: str, topology: dict, phases: dict):
-        if strategy not in _PHASES:
-            raise ValueError(f"unknown CAR strategy: {strategy}")
+        spec = getattr(self.registry[strategy], "profile", None)
+        if spec is None:
+            raise ValueError(f"{strategy} has no measurement adapter")
         if not isinstance(phases, dict):
             raise ValueError("recovery phases must be a dictionary")
         validated = {
-            name: _validate_phase(strategy, name, value)
+            name: spec.validate(name, value)
             for name, value in phases.items()
         }
         self._record(topology).setdefault(strategy, {}).update(validated)

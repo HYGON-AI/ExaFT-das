@@ -35,11 +35,16 @@ def payload(iteration, samples):
 
 
 @pytest.mark.parametrize("strategy,trigger", [("checkpoint", "step"), ("bypass", "step"),
-    ("migration", "step"), ("migration", "commit"), ("migration", "timing")])
+    ("migration", "step"), ("migration", "commit"), ("migration", "timing"), ("local-repair", "step")])
 def test_installed_pretrain_wrapper_executes_canonical_decision(tmp_path, monkeypatch, strategy, trigger):
     # Use the real rank-layout algorithm; replace only device/framework execution.
     from megatron.core.parallel_state import RankGenerator
     import megatron.core
+    if strategy == "local-repair":
+        from ftccl_megatron_patch import recovery_strategy
+        from test_recovery_strategy import registry_with_repair
+        monkeypatch.setattr(recovery_strategy, "_registry", registry_with_repair())
+        monkeypatch.setattr(recovery_strategy, "_initialized", True)
 
     before = (migration.Placement(0, "a", 0), migration.Placement(1, "a", 1))
     plan = migration.MigrationPlan(1, 2, before, (before[0], migration.Placement(1, "b", 0, 1)), (1,))
@@ -56,6 +61,11 @@ def test_installed_pretrain_wrapper_executes_canonical_decision(tmp_path, monkey
     decision = dict(generation=1, failed_ranks=[1], strategy=strategy,
         active_ranks=[0] if strategy == "bypass" else [0, 1],
         source_iteration=2 if strategy == "checkpoint" else 3,
+        completed_samples=6, remaining_samples=14,
+        rollback_samples=2 if strategy == "checkpoint" else 0,
+        restart_ranks=[0, 1] if strategy == "checkpoint" else [],
+        launch_ranks=[0, 1] if strategy == "checkpoint" else ([] if strategy == "bypass" else [1]),
+        argv_overrides={"--num-distributed-optimizer-instances": "1"} if strategy == "bypass" else {},
         original_topology=topology,
         topology=dict(topology, world_size=1) if strategy == "bypass" else topology)
     migration.write_json(tmp_path / "plan.json", plan.to_dict())

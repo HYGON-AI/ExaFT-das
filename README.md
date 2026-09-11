@@ -324,6 +324,25 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
 The run directory records the selected strategy in `car.decision.json` and the
 updated measurements in `car.profile.json`.
 
+### Extensible recovery strategies
+
+Strategies live in `ftccl_midware_dcu/python/ftccl_megatron_patch/recovery_strategies/`,
+with separate modules for checkpoint, bypass, and migration. Each implements
+`is_feasible(context)`, `estimate_cost(context)`, and `build_plan(context)`,
+returning `Feasibility`, `CostEstimate`, and `RecoveryPlan` respectively.
+The contract and `register_strategy(name, strategy)` entry are in
+`recovery_strategy.py`. Register extensions at startup on the supervisor and
+workers, before constructing the cost model or entering recovery.
+
+CAR filters the registered strategies, compares failure-to-completion costs in
+seconds, and asks only the selected strategy to build a plan. A single feasible
+strategy needs no cost profile; exact ties follow registration order. ERC uses
+the plan's participants, restart/replacement operations, topology and state
+source to coordinate recovery. Extensions can reuse these operations without
+changing CAR. Strategy-specific measurement adapters are optional; new state
+formats or execution operations require corresponding framework/communication
+adapter support.
+
 ## Communication and regression checks
 
 Run collective-only checks independently of Megatron:

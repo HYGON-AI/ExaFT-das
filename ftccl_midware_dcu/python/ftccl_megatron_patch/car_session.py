@@ -26,13 +26,12 @@ def wait_for_commit(root, iteration, timeout):
 
 
 def apply_decision(decision, plan, original_rank, argv, environ):
-    validate_decision(decision, plan)
-    if original_rank not in decision["active_ranks"]:
+    recovery = validate_decision(decision, plan)
+    if original_rank not in recovery.active_ranks:
         raise ValueError("retired rank cannot enter the recovered topology")
-    environ["RANK"] = str(decision["active_ranks"].index(original_rank))
-    environ["WORLD_SIZE"] = str(len(decision["active_ranks"]))
-    if decision["strategy"] == "bypass":
-        option = "--num-distributed-optimizer-instances"
+    environ["RANK"] = str(recovery.active_ranks.index(original_rank))
+    environ["WORLD_SIZE"] = str(len(recovery.active_ranks))
+    for option, value in recovery.argv_overrides.items():
         result = []
         index = 0
         while index < len(argv):
@@ -44,7 +43,7 @@ def apply_decision(decision, plan, original_rank, argv, environ):
             else:
                 result.append(token)
                 index += 1
-        argv[:] = result + [option, str(decision["topology"]["num_distributed_optimizer_instances"])]
+        argv[:] = result + [option, value]
 
 
 def _successful_exit(root, identity, generation, source_iteration):
@@ -81,25 +80,11 @@ def _wait(root, names, handles, allowed_dead, timeout, completed=None):
 
 
 def _observe_recovery(root, decision, model, restored, launch_seconds):
-    strategy, topology = decision["strategy"], decision["topology"]
-    phases = {}
-    if strategy == "bypass":
-        phases["reconfigure_seconds"] = max(r["reconfigure_seconds"] + r["join_seconds"] + r["init_seconds"] for r in restored)
-        phases["adapt_seconds"] = max(r["load_seconds"] + r["adapt_seconds"] for r in restored)
-    else:
-        transferred = restored if strategy == "checkpoint" else [r for r in restored if r["rank"] in decision["failed_ranks"]]
-        seconds = max(r["load_seconds"] for r in transferred)
-        size = sum((root / f"iteration.{decision['source_iteration']}/snapshot.{r['rank']}.pt").stat().st_size for r in transferred)
-        if seconds > 0 and size > 0:
-            phases["bandwidth_bytes_per_second"] = size / seconds
-        if strategy == "checkpoint":
-            phases.update(restart_seconds=launch_seconds,
-                          init_seconds=max(r["join_seconds"] + r["init_seconds"] + r["adapt_seconds"] for r in restored))
-        else:
-            phases.update(allocate_seconds=launch_seconds,
-                          join_seconds=max(r["join_seconds"] + r["init_seconds"] + r["reconfigure_seconds"] for r in restored),
-                          adapt_seconds=max(r["adapt_seconds"] + (r["load_seconds"] if r["rank"] not in decision["failed_ranks"] else 0) for r in restored))
-    model.observe_recovery(strategy, topology, phases)
+    strategy = model.registry[decision["strategy"]]
+    profile = getattr(strategy, "profile", None)
+    if profile is not None:
+        phases = profile.observe(root, decision, restored, launch_seconds)
+        model.observe_recovery(decision["strategy"], decision["topology"], phases)
 
 
 def supervise(root, plan, handles, launch, probe, model, timeout, no_fault=False):
@@ -160,28 +145,26 @@ def supervise(root, plan, handles, launch, probe, model, timeout, no_fault=False
     dead = {(r, 0) for r in plan.victims}
     _wait(root, [f"interrupted.{r}.json" for r in range(plan.world_size) if r not in plan.victims], handles, dead, timeout)
     decision = recovery_decision(root, plan, model)
+    recovery = validate_decision(decision, plan, registry=model.registry)
     # Fresh run directory + one supervisor + one event: one immutable decision.
     if (root / "car.decision.json").exists():
         raise RuntimeError("CAR decision was already published for this generation")
     migration.write_json(root / "car.decision.json", decision)
     migration.write_json(root / "activate.json", dict(generation=plan.generation, iteration=plan.iteration))
     started = time.monotonic()
-    if decision["strategy"] == "checkpoint":
-        dead = {(r, 0) for r in range(plan.world_size)}
-        _wait(root, [f"exit.{r}.0.json" for r in range(plan.world_size)], handles, dead, timeout)
-        for rank in range(plan.world_size):
+    removed = set(range(plan.world_size)) - set(recovery.active_ranks)
+    dead |= {(r, 0) for r in removed | set(recovery.restart_ranks)}
+    if recovery.restart_ranks:
+        _wait(root, [f"exit.{r}.0.json" for r in recovery.restart_ranks], handles, dead, timeout)
+        for rank in recovery.restart_ranks:
             status = migration.read_json(root / f"exit.{rank}.0.json")["status"]
             if rank not in plan.victims and status != checkpoint_exit_code:
-                raise RuntimeError(f"CAR checkpoint survivor {rank} did not acknowledge restart: {status}")
-        for placement in plan.after:
-            launch(replace(placement, incarnation=1))
-    elif decision["strategy"] == "migration":
-        for rank in plan.victims:
-            launch(plan.after[rank])
-    else:
-        dead |= {(r, 0) for r in range(plan.world_size) if r not in decision["active_ranks"]}
-    active = decision["active_ranks"]
-    identities = [(r, 1 if decision["strategy"] == "checkpoint" or r in plan.victims else 0) for r in active]
+                raise RuntimeError(f"CAR survivor {rank} did not acknowledge planned restart: {status}")
+    for rank in recovery.launch_ranks:
+        placement = plan.after[rank]
+        launch(replace(placement, incarnation=plan.before[rank].incarnation + 1))
+    active = list(recovery.active_ranks)
+    identities = [(r, plan.before[r].incarnation + (r in recovery.launch_ranks)) for r in active]
     _wait(root, [f"worker.{r}.{inc}.json" for r, inc in identities], handles, dead, timeout)
     launch_seconds = time.monotonic() - started
     _wait(root, [f"restored.{r}.json" for r in active], handles, dead, timeout)

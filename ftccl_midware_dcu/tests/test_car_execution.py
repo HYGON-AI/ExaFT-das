@@ -11,9 +11,10 @@ from ftccl_megatron_patch import migration
 from ftccl_megatron_patch.car_session import supervise, checkpoint_exit_code, wait_for_commit, apply_decision
 from ftccl_megatron_patch.car_profile import CostModel
 from test_car_control import fixture
+from test_recovery_strategy import registry_with_repair
 
 
-@pytest.mark.parametrize("strategy", ["checkpoint", "bypass", "migration"])
+@pytest.mark.parametrize("strategy", ["checkpoint", "bypass", "migration", "local-repair"])
 @pytest.mark.parametrize("stagger", [None, "complete", "exit"])
 def test_confirmed_failure_dispatches_actual_process_protocol(tmp_path, monkeypatch, strategy, stagger):
     plan, model = fixture(tmp_path)
@@ -101,7 +102,8 @@ def test_confirmed_failure_dispatches_actual_process_protocol(tmp_path, monkeypa
     thread = threading.Thread(target=workers)
     thread.start()
     try:
-        result = supervise(tmp_path, plan, handles, launch, lambda: None, CostModel(data), 5)
+        registry = registry_with_repair() if strategy == "local-repair" else None
+        result = supervise(tmp_path, plan, handles, launch, lambda: None, CostModel(data, registry=registry), 5)
     finally:
         terminal_stage.set()
         terminal_polled.set()
@@ -110,7 +112,7 @@ def test_confirmed_failure_dispatches_actual_process_protocol(tmp_path, monkeypa
     assert not thread.is_alive()
     assert result["strategy"] == strategy and result["status"] == "PASS"
     replacements = launched[4:]
-    expected = [(r, 1) for r in range(4)] if strategy == "checkpoint" else ([(3, 1)] if strategy == "migration" else [])
+    expected = [(r, 1) for r in range(4)] if strategy == "checkpoint" else ([(3, 1)] if strategy in ("migration", "local-repair") else [])
     assert replacements == expected
     assert migration.read_json(tmp_path / "car.decision.json")["generation"] == 1
     assert (tmp_path / "car.profile.json").exists()

@@ -306,6 +306,21 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
 
 运行目录中的 `car.decision.json` 记录选择结果，`car.profile.json` 记录更新后的测量数据。
 
+### 可扩展恢复策略
+
+策略位于 `ftccl_midware_dcu/python/ftccl_megatron_patch/recovery_strategies/`，
+checkpoint、bypass 和 migration 分别使用独立模块。每种策略实现
+`is_feasible(context)`、`estimate_cost(context)` 和 `build_plan(context)`，
+分别返回 `Feasibility`、`CostEstimate` 和 `RecoveryPlan`。
+接口及 `register_strategy(name, strategy)` 注册入口定义在 `recovery_strategy.py`。
+扩展策略在监督进程和 worker 启动时注册，先于成本模型构造和恢复流程执行。
+
+CAR 遍历注册策略，筛选可行候选，以秒为单位比较故障发生至训练完成的预计成本，
+仅调用选中策略构建计划。只有一个可行策略时无需成本 profile；成本相同时按注册顺序选择。
+ERC 根据计划中的参与者、重启/替代进程操作、拓扑及状态来源统一协调恢复。
+扩展策略可复用这些操作而无需修改 CAR；策略专属测量适配器为可选项。
+新的状态格式或执行操作通过对应的框架、通信适配器接入。
+
 ## 通信与回归检查
 
 不依赖 Megatron 运行集合通信检查：
