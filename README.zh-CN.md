@@ -2,6 +2,16 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+大规模分布式训练要在数千张加速卡上连续运行数天，单个 rank 故障就可能让整个
+作业前功尽弃。FTCCL 让训练作业在 rank 故障后恢复继续、而不是整单丢失：根据
+故障情形与成本权衡，它可以从最近一次框架 checkpoint 重启、移除故障副本后
+继续，或在备用设备上恢复故障 rank。恢复过程对上层训练框架透明。
+
+FTCCL 与 [CCL-D](https://github.com/hpdss-group/CCL-D) 配套——CCL-D 在通信库
+内部完成故障检测与定位，FTCCL 负责故障后的恢复——两者共同覆盖分布式训练的
+故障检测与恢复。FTCCL 面向 DCU/RCCL 系统开发（仓库同时包含 CUDA/NCCL
+实现），可与 Slurm 或 OpenMPI 作业中的 Megatron-LM 训练集成。
+
 FTCCL 是面向 DCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
 
 - **框架 Checkpoint** 使用 Megatron 自身的 checkpoint 机制重启作业，并从最近一次完整
@@ -13,6 +23,19 @@ FTCCL 是面向 DCU/RCCL 分布式训练的容错集合通信框架，其恢复�
 
 DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass 和 migration
 使用下文的统一验证流程。
+
+## 特性
+
+- **三种恢复路径**——框架 checkpoint 重启、bypass（以缩小后的 world size
+  继续）、migration（在备用设备上恢复故障 rank），共用同一套启动与验证流程。
+- **透明集成**——原有调度分配、设备绑定和 Megatron 命令保持不变，在 worker
+  边界通过环境设置启用。
+- **成本感知自适应恢复（CAR）**——可选策略，依据目标负载的实测成本在
+  checkpoint、bypass、migration 之间选择。
+- **可扩展策略接口**——新的恢复策略可通过可行性 / 成本 / 计划接口接入。
+- **DP 与 HSDP**——两种数据并行布局共用同一套启动与恢复实现。
+- **DCU/RCCL 原生**——带扩展的 RCCL 后端加 HIP/RCCL 拦截中间件；同时包含
+  CUDA/NCCL 实现。
 
 ## 仓库结构
 
@@ -61,7 +84,7 @@ DCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 ### 1. 获取 FTCCL 和 Megatron-LM
 
 ```bash
-git clone https://github.com/Orange-Lv/FTCCL.git
+git clone https://github.com/hpdss-group/FTCCL.git
 cd FTCCL
 export FTCCL_ROOT="$PWD"
 
@@ -366,6 +389,8 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 使用论文报告的模型配置替换小型验证参数，保留相同的启动器和验收证据。
 
 ## License
+
+FTCCL 以 [BSD 3-Clause 许可证](LICENSE) 发布。
 
 仓库保留了 RCCL/NCCL 源码组件的上游许可证文件，包括
 `custom-rccl-dtk-26.04/LICENSE.txt` 和 `ftccl_lib/LICENSE.txt`。外部 Megatron 代码遵循其上游许可证。
