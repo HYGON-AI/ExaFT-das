@@ -2,6 +2,20 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+Large-scale distributed training runs for days on thousands of accelerators,
+and a single rank failure can abort the whole job. FTCCL lets a training job
+survive rank failures instead of losing the run: depending on the failure and
+the cost trade-off, it restarts from the latest framework checkpoint, continues
+with the failed replica removed, or restores the failed rank on a spare
+device. Recovery stays transparent to the training framework above it.
+
+FTCCL is the recovery counterpart of
+[CCL-D](https://github.com/hpdss-group/CCL-D), which detects and localises
+communication faults inside the communication library; together they cover
+fault detection and recovery for distributed training. FTCCL is developed for
+DCU/RCCL systems (a CUDA/NCCL implementation is included in this repository
+as well) and integrates with Megatron-LM jobs running under Slurm or OpenMPI.
+
 FTCCL is a fault-tolerant collective communication framework for distributed
 training on DCU/RCCL systems. Its recovery workflow provides three paths:
 
@@ -14,6 +28,24 @@ training on DCU/RCCL systems. Its recovery workflow provides three paths:
 
 DP and HSDP share the same launch and recovery implementation. Framework
 checkpoint, bypass, and migration use the common validation workflow below.
+
+## Features
+
+- **Three recovery paths** — framework checkpoint restart, bypass (continue
+  with a smaller world size), and migration (restore the failed rank on a
+  spare device), sharing one launch and validation workflow.
+- **Transparent integration** — the original scheduler allocation, device
+  binding, and Megatron command stay unchanged; FTCCL is enabled at the
+  worker boundary through environment settings.
+- **Cost-aware adaptive recovery (CAR)** — an optional policy that selects
+  among checkpoint, bypass, and migration using cost measurements from the
+  target workload.
+- **Extensible strategies** — new recovery strategies plug in through a small
+  feasibility / cost / plan interface.
+- **DP and HSDP** — both data-parallel layouts share the same launch and
+  recovery implementation.
+- **DCU/RCCL native** — a modified RCCL backend plus a HIP/RCCL interposer
+  middleware; a CUDA/NCCL implementation is included as well.
 
 ## Repository structure
 
@@ -64,7 +96,7 @@ on every worker node.
 ### 1. Check out FTCCL and Megatron-LM
 
 ```bash
-git clone https://github.com/Orange-Lv/FTCCL.git
+git clone https://github.com/hpdss-group/FTCCL.git
 cd FTCCL
 export FTCCL_ROOT="$PWD"
 
@@ -390,6 +422,8 @@ model settings with the reported model configuration while retaining the same
 launchers and acceptance evidence.
 
 ## License
+
+FTCCL is released under the [BSD 3-Clause License](LICENSE).
 
 The retained RCCL/NCCL source components keep their upstream license files,
 including `custom-rccl-dtk-26.04/LICENSE.txt` and `ftccl_lib/LICENSE.txt`.
