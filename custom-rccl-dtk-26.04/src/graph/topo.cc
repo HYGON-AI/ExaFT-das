@@ -22,17 +22,10 @@
 #define BUSID_SIZE (sizeof("0000:00:00.0"))
 #define BUSID_REDUCED_SIZE (sizeof("0000:00"))
 
-// Hygon modification: only change the displayed link name.
-#ifdef FTCCL_HCU
-#define FTCCL_LINK_LABEL "HSL"
-#else
-#define FTCCL_LINK_LABEL "XGMI"
-#endif
-
 const char* topoNodeTypeStr[] = { "GPU", "PCI", "NVS", "CPU", "NIC", "NET" };
 #if defined(__HIP_PLATFORM_AMD__) || defined(__HIPCC__)
-const char* topoLinkTypeStr[] = { "LOC", FTCCL_LINK_LABEL, "",    "PCI",    "",    "",    "", "SYS", "NET" };
-const char* topoPathTypeStr[] = { "LOC", FTCCL_LINK_LABEL, "NVB", "PIX", "PXB", "PXN", "PHB", "SYS", "NET","DIS" };
+const char* topoLinkTypeStr[] = { "LOC", "XGMI", "",    "PCI",    "",    "",    "", "SYS", "NET" };
+const char* topoPathTypeStr[] = { "LOC", "XGMI", "NVB", "PIX", "PXB", "PXN", "PHB", "SYS", "NET","DIS" };
 #else
 const char* topoLinkTypeStr[] = { "LOC", "NVL", "",    "PCI",    "",    "",    "", "SYS", "NET" };
 const char* topoPathTypeStr[] = { "LOC", "NVL", "NVB", "PIX", "PXB", "PXN", "PHB", "SYS", "NET", "DIS" };
@@ -574,7 +567,7 @@ ncclResult_t ncclTopoAddXGMI(struct ncclXmlNode* node, struct ncclTopoSystem* sy
     NCCLCHECK(busIdToInt64(parentBusId, &pBusId));
     NCCLCHECK(ncclTopoGetNode(system, &gpu, GPU, pBusId));
     if (gpu == NULL) {
-      WARN("Add " FTCCL_LINK_LABEL " error : could not find GPU %lx\n", pBusId);
+      WARN("Add XGMI error : could not find GPU %lx\n", pBusId);
       return ncclInternalError;
     }
     int count;

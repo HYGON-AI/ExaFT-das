@@ -131,15 +131,12 @@ command -v python3 hipcc mpicxx cmake
 
 编译修改后的 RCCL 后端：
 
-HCU 构建使用 `-DFTCCL_HCU=ON`，让 RCCL 诊断信息显示 HSL。其他平台请省略该选项。目录名、环境变量和冒烟测试成功标记沿用原有名称。
-
 ```bash
 CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -S custom-rccl-dtk-26.04 \
   -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
-  -DFTCCL_HCU=ON \
   -DGPU_TARGETS="$GPU_TARGETS"
 
 cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
@@ -394,6 +391,17 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 
 “恢复验证”一节提供 checkpoint、bypass 和 migration 的统一入口。论文规模实验
 使用论文报告的模型配置替换小型验证参数，保留相同的启动器和验收证据。
+
+## 查看 HCU 链路测试结果
+
+FTCCL 沿用上游仓库中的 RCCL 后端。请保留原有 RCCL 配置值，例如
+`NCCL_P2P_LEVEL=XGMI`。如果在 HCU 上运行了 `rccl_prim_test` 并将标准错误输出保存为
+`rccl_prim_test.log`，可用以下命令将实测结果的链路列显示为 `HSL`。原始日志不变。
+`topo_expl` 中的 VEGA20 描述对应模拟拓扑，保留模型原名。
+
+```bash
+sed -E 's/^([[:space:]]*[0-9]+[[:space:]]+[0-9]+->[0-9]+[[:space:]]+[0-9]+[[:space:]]+)XGMI([[:space:]])/\1HSL \2/' rccl_prim_test.log
+```
 
 ## License
 

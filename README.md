@@ -144,15 +144,12 @@ command -v python3 hipcc mpicxx cmake
 
 Build the modified RCCL backend:
 
-HCU builds use `-DFTCCL_HCU=ON` to show HSL in RCCL diagnostics. Omit this option on other platforms. Keep the existing directory names, environment variables and smoke-test markers unchanged.
-
 ```bash
 CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -S custom-rccl-dtk-26.04 \
   -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
-  -DFTCCL_HCU=ON \
   -DGPU_TARGETS="$GPU_TARGETS"
 
 cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
@@ -427,6 +424,18 @@ The commands in **Recovery validation** provide the common checkpoint, bypass,
 and migration entrypoints. Paper-scale experiments replace the small validation
 model settings with the reported model configuration while retaining the same
 launchers and acceptance evidence.
+
+## Reading HCU link measurements
+
+FTCCL uses the RCCL backend bundled with upstream FTCCL. Keep RCCL configuration
+values such as `NCCL_P2P_LEVEL=XGMI` unchanged. For a measurement taken on HCU,
+the following command displays the link column of a saved `rccl_prim_test`
+stderr report as `HSL`. It leaves the original log intact. The VEGA20 descriptions
+in `topo_expl` refer to simulated models and retain their original labels.
+
+```bash
+sed -E 's/^([[:space:]]*[0-9]+[[:space:]]+[0-9]+->[0-9]+[[:space:]]+[0-9]+[[:space:]]+)XGMI([[:space:]])/\1HSL \2/' rccl_prim_test.log
+```
 
 ## License
 

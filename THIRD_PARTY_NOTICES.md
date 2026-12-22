@@ -20,8 +20,8 @@ with the bundled code.
 
 ## Hygon changes
 
-The HCU build option changes RCCL diagnostic labels in the backend's
-CMakeLists.txt and src/graph/topo.cc. The topology XML format is unchanged.
+The bundled RCCL and NCCL source trees, including their diagnostic tools,
+are unchanged from the FTCCL revision linked above.
 FTCCL changes include documentation and HCU diagnostics.
 The [CM32 experiment](ftccl_midware_dcu/experiments/cm32/README.md)
 updates only the warm standby worker digest in base.json. The patches and
