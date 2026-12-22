@@ -1,0 +1,61 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-12-10T12:00:00",
+  "total_nodes_in_blacklist": 3,
+  "blacklist": {
+    "dcu-a": {
+      "node_name": "dcu-a",
+      "fatal": false,
+      "soft_banned": false,
+      "fault_score": 6.0,
+      "total_fault_count": 1,
+      "last_fault_time": null,
+      "last_healthy_time": null,
+      "fault_records": [
+        {
+          "fault_type": 1,
+          "timestamp": "2026-12-07T12:00:00",
+          "description": "",
+          "error_code": "link_sample",
+          "HCU_id": 0,
+          "micro_step": null,
+          "base_score": 10,
+          "uptime_hours": null,
+          "uptime_penalty": 2
+        }
+      ]
+    },
+    "dcu-b": {
+      "node_name": "dcu-b",
+      "fatal": false,
+      "soft_banned": false,
+      "fault_score": 0.0,
+      "total_fault_count": 0,
+      "last_fault_time": null,
+      "last_healthy_time": null,
+      "fault_records": []
+    },
+    "foreign": {
+      "node_name": "foreign",
+      "fatal": false,
+      "soft_banned": false,
+      "fault_score": 50.0,
+      "total_fault_count": 1,
+      "last_fault_time": null,
+      "last_healthy_time": null,
+      "fault_records": [
+        {
+          "fault_type": 2,
+          "timestamp": "2026-12-07T12:00:00",
+          "description": "",
+          "error_code": "43",
+          "HCU_id": 2,
+          "micro_step": null,
+          "base_score": 100,
+          "uptime_hours": null,
+          "uptime_penalty": 0
+        }
+      ]
+    }
+  }
+}

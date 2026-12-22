@@ -23,7 +23,7 @@ Required:
   --hostfile PATH       OpenMPI hostfile. Every active line must contain slots=N.
 
 Options:
-  --bypass              Publish a multi-rank bypass request before launching.
+  --bypass              Bypass the selected ranks after the first collective.
   --failed-ranks CSV    Physical failed ranks. Required with --bypass.
                         For continuous tests, use semicolon groups, e.g. 2,3;4,5.
   --failure-events N    Number of sequential failure groups. Default: 1.
@@ -130,6 +130,10 @@ done
 current_world=${total_np}
 expected_passes=${total_np}
 normalized_failed=""
+middleware_bypass=0
+if [[ "${bypass}" == "1" && "${failure_events}" -eq 1 ]]; then
+  middleware_bypass=1
+fi
 rm -rf "${sync_dir}"
 mkdir -p "${sync_dir}"
 
@@ -186,7 +190,7 @@ for ((event = 1; event <= failure_events; ++event)); do
   fi
   echo "FTCCL_HSDP_REPLICA_PLAN generation=${event} replica_size=${replica_size} parent_world=${current_world} active_ranks=[${active_csv}] failed_ranks=[${normalized_group}] survivors=[${survivors}]"
   if [[ "${bypass}" == "1" ]]; then
-    if [[ "${failure_events}" -eq 1 ]]; then
+    if [[ "${middleware_bypass}" == "1" ]]; then
       "${midware_dir}/scripts/ftccl_bypassctl.py" \
         --sync-dir "${sync_dir}" request \
         --failed-ranks "${normalized_group}" \
@@ -194,8 +198,8 @@ for ((event = 1; event <= failure_events; ++event)); do
         --world-size "${total_np}" \
         --generation "${event}" \
         --source manual \
-        --reason hsdp-physical-smoke \
-        --mark-killed
+        --reason hsdp-physical-smoke
+      mv "${sync_dir}/trigger" "${sync_dir}/trigger.pending"
     fi
     printf '%s\n' "${normalized_group}" > "${sync_dir}/failed_ranks.${event}"
   fi
@@ -205,10 +209,6 @@ for ((event = 1; event <= failure_events; ++event)); do
 done
 
 normalized_failed="${failed_ranks//;/|}"
-continuous_direct=0
-if [[ "${failure_events}" -gt 1 ]]; then
-  continuous_direct=1
-fi
 smoke_log="${sync_dir}/smoke.log"
 echo "FTCCL_HSDP_SMOKE hosts=${host_count} slots_per_node=${slots_per_node} np=${total_np} bypass=${bypass} events=${failure_events} replica_size=${replica_size} failed=${normalized_failed:-none}"
 
@@ -232,11 +232,9 @@ mpirun \
     export NCCL_DEBUG="'"${NCCL_DEBUG:-WARN}"'"
     export NCCL_NET_PLUGIN="'"${NCCL_NET_PLUGIN:-shca}"'"
     export RCCL_SDMA_COPY_ENABLE="'"${RCCL_SDMA_COPY_ENABLE:-0}"'"
-    if [[ "'"${continuous_direct}"'" == "1" ]]; then
-      export FTCCL_BYPASS_ENABLE=0
-    else
-      export FTCCL_BYPASS_ENABLE=1
-    fi
+    export FTCCL_BYPASS_ENABLE="'"${middleware_bypass}"'"
+    export FTCCL_HSDP_SMOKE_MIDDLEWARE_BYPASS="'"${middleware_bypass}"'"
+    export FTCCL_BYPASS_TRIGGER_AT_START=0
     export FTCCL_BYPASS_DIR="'"${sync_dir}"'"
     export FTCCL_BYPASS_WORLD_SIZE="'"${total_np}"'"
     export FTCCL_BYPASS_FAILED_RANKS="'"${event_groups[0]}"'"

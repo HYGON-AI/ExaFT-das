@@ -4,7 +4,26 @@ from dataclasses import replace
 from .recovery_strategy import RecoveryPlan, default_registry
 
 
+def execute_worker_operations(plan, *, launch, activate, rejoin=None):
+    """Dispatch a full Bridge rendezvous with exactly one operation per rank."""
+    operations = plan.launch_ranks + plan.activate_ranks + plan.rejoin_ranks
+    if (len(set(operations)) != len(operations) or set(operations) != set(plan.active_ranks)
+            or not set(plan.activate_ranks) <= set(plan.failed_ranks)
+            or not set(plan.restart_ranks) <= set(plan.launch_ranks)
+            or set(plan.rejoin_ranks) & set(plan.failed_ranks)
+            or (plan.rejoin_ranks and rejoin is None)):
+        raise ValueError("invalid or duplicate worker operations")
+    for rank in plan.rejoin_ranks:
+        rejoin(rank)
+    for rank in plan.activate_ranks:
+        activate(rank)
+    for rank in plan.launch_ranks:
+        launch(rank)
+
+
 def validate_plan(recovery, fault, registry=None):
+    if recovery.activate_ranks or recovery.rejoin_ranks:
+        raise ValueError("snapshot adapter cannot activate or rejoin a resident worker")
     registry = default_registry() if registry is None else registry
     registry[recovery.strategy]
     if (recovery.generation != fault.generation or recovery.failed_ranks != fault.victims

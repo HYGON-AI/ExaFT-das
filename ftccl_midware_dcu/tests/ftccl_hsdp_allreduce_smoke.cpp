@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -38,6 +39,31 @@ __global__ static void delayKernel(unsigned long long cycles) {
 static bool exists(const char* path) {
   struct stat st;
   return stat(path, &st) == 0;
+}
+
+static bool releaseBypassTrigger(const std::string& bypassDir, int rank) {
+  const std::string trigger = bypassDir + "/trigger";
+  MPI_Barrier(MPI_COMM_WORLD);
+  if (rank == 0) {
+    const std::string pending = trigger + ".pending";
+    if (rename(pending.c_str(), trigger.c_str()) != 0) {
+      fprintf(stderr, "rank 0 could not release bypass trigger: %s\n", strerror(errno));
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      return false;
+    }
+    printf("HSDP_SMOKE_BYPASS_RELEASE generation=1\n");
+    fflush(stdout);
+  }
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  while (!exists(trigger.c_str())) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      fprintf(stderr, "rank %d timed out waiting for bypass trigger\n", rank);
+      MPI_Abort(MPI_COMM_WORLD, 1);
+      return false;
+    }
+    usleep(10000);
+  }
+  return true;
 }
 
 static bool containsRank(const std::vector<int>& ranks, int rank) {
@@ -132,6 +158,8 @@ int main(int argc, char** argv) {
   std::string bypassDir = getenv("FTCCL_BYPASS_DIR") ? getenv("FTCCL_BYPASS_DIR") : "/tmp/ftccl_hsdp_bypass";
   std::vector<int> configuredFailed = configuredFailedRanks(bypassDir, nranks);
   bool continuous = getenv("FTCCL_HSDP_CONTINUOUS_EVENTS") != nullptr;
+  const char* middlewareBypassEnv = getenv("FTCCL_HSDP_SMOKE_MIDDLEWARE_BYPASS");
+  const bool middlewareBypass = middlewareBypassEnv && strcmp(middlewareBypassEnv, "1") == 0;
   if (events < 1) events = 1;
   if (!continuous) events = 1;
   if (replicaSize <= 0) replicaSize = (int)configuredFailed.size();
@@ -186,7 +214,7 @@ int main(int argc, char** argv) {
 
   for (int generation = 0; generation <= events; ++generation) {
     int iter = generation;
-    if (survivor) {
+    if (survivor || middlewareBypass) {
       float input = rank + 1.0f + iter;
       CUDACHECK(hipMemcpy(dSend, &input, sizeof(float), hipMemcpyHostToDevice));
       CUDACHECK(hipMemset(dRecv, 0, count * sizeof(float)));
@@ -204,7 +232,7 @@ int main(int argc, char** argv) {
         writeMarker(bypassDir + "/submitted." + std::to_string(rank));
       }
       CUDACHECK(hipStreamSynchronize(stream));
-      if (!(inflight && iter == 0)) {
+      if (survivor && !(inflight && iter == 0)) {
         float observed = 0.0f;
         CUDACHECK(hipMemcpy(&observed, dRecv, sizeof(float), hipMemcpyDeviceToHost));
         float expected = 0.0f;
@@ -226,6 +254,13 @@ int main(int argc, char** argv) {
     for (int r : activeRanks) {
       if (!containsRank(failedNow, r)) nextActive.push_back(r);
     }
+    if (middlewareBypass) {
+      if (!releaseBypassTrigger(bypassDir, rank)) return 1;
+      activeRanks.swap(nextActive);
+      survivor = containsRank(activeRanks, rank);
+      survivorCount = (int)activeRanks.size();
+      continue;
+    }
     if (survivor && !containsRank(failedNow, rank)) {
       std::vector<int> localSurvivorRanks;
       for (size_t i = 0; i < activeRanks.size(); ++i) {
@@ -240,6 +275,7 @@ int main(int argc, char** argv) {
     MPI_Barrier(MPI_COMM_WORLD);
   }
 
+  if (middlewareBypass) MPI_Barrier(MPI_COMM_WORLD);
   hipFree(dSend);
   hipFree(dRecv);
   if (comm != nullptr) ncclCommAbort(comm);

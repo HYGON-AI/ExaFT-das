@@ -1,0 +1,21 @@
+{
+  "evaluate_every_steps": 1,
+  "window_steps": 24,
+  "min_step_samples": 1,
+  "min_checkpoint_samples": 1,
+  "max_profile_age_seconds": 120,
+  "max_risk_age_seconds": 120,
+  "f_min": 2,
+  "f_max": 5,
+  "horizon_steps": 24,
+  "min_shorten_steps": 1,
+  "min_extend_steps": 1,
+  "shorten_cooldown_steps": 1,
+  "extend_cooldown_steps": 3,
+  "shorten_confirmations": 1,
+  "extend_confirmations": 2,
+  "risk_jump_fraction": 0.5,
+  "coordinator_rank": 0,
+  "coordination_timeout_seconds": 45,
+  "rollback_rate_per_hour": 0
+}

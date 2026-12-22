@@ -76,16 +76,26 @@ class RecoveryPlan:
     restart_ranks: tuple[int, ...] = ()
     launch_ranks: tuple[int, ...] = ()
     argv_overrides: dict[str, str] = field(default_factory=dict)
+    activate_ranks: tuple[int, ...] = ()
+    rejoin_ranks: tuple[int, ...] = ()
 
     def to_dict(self):
         value = asdict(self)
+        for key in ("activate_ranks", "rejoin_ranks"):
+            if value[key]:
+                value[key] = list(value[key])
+            else:
+                value.pop(key)  # Preserve the existing wire format.
         for key in ("failed_ranks", "active_ranks", "restart_ranks", "launch_ranks"):
             value[key] = list(value[key])
         return value
 
     @classmethod
     def from_dict(cls, value):
-        fields = {name: value[name] for name in cls.__dataclass_fields__}
+        optional = ("activate_ranks", "rejoin_ranks")
+        fields = {name: value[name] for name in cls.__dataclass_fields__ if name not in optional}
+        for name in optional:
+            fields[name] = tuple(value.get(name, ()))
         for key in ("failed_ranks", "active_ranks", "restart_ranks", "launch_ranks"):
             fields[key] = tuple(fields[key])
         return cls(**fields)

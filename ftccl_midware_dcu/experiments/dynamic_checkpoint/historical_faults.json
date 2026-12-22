@@ -1,0 +1,77 @@
+{
+  "source": "synthetic example",
+  "statistics": "Synthetic event counts for offline tests only.",
+  "categories": {
+    "dcu": {
+      "name": "加速卡",
+      "scope": "device_local_candidate"
+    },
+    "server": {
+      "name": "服务器节点",
+      "scope": "node_local_candidate"
+    },
+    "network": {
+      "name": "网络与互连",
+      "scope": "mixed_scope_unknown"
+    },
+    "software": {
+      "name": "训练平台与软件",
+      "scope": "software_job_level"
+    },
+    "scheduling_facility": {
+      "name": "集群调度与机房",
+      "scope": "shared"
+    },
+    "storage": {
+      "name": "存储",
+      "scope": "shared"
+    }
+  },
+  "tasks": [
+    {
+      "name": "synthetic-64",
+      "accelerators": 64,
+      "days": 10,
+      "fault_count": 2,
+      "report_mtbf_hours": 120.0,
+      "counts": {
+        "dcu": 1,
+        "server": 0,
+        "network": 1,
+        "software": 0,
+        "scheduling_facility": 0,
+        "storage": 0
+      }
+    },
+    {
+      "name": "synthetic-128",
+      "accelerators": 128,
+      "days": 10,
+      "fault_count": 6,
+      "report_mtbf_hours": 40.0,
+      "counts": {
+        "dcu": 1,
+        "server": 1,
+        "network": 2,
+        "software": 1,
+        "scheduling_facility": 0,
+        "storage": 1
+      }
+    },
+    {
+      "name": "synthetic-256",
+      "accelerators": 256,
+      "days": 5,
+      "fault_count": 12,
+      "report_mtbf_hours": 10.0,
+      "counts": {
+        "dcu": 2,
+        "server": 1,
+        "network": 1,
+        "software": 5,
+        "scheduling_facility": 1,
+        "storage": 2
+      }
+    }
+  ]
+}

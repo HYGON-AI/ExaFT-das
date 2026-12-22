@@ -1,0 +1,51 @@
+train:
+  global_batch_size: 8
+  micro_batch_size: 1
+  train_iters: 6
+dataset:
+  seq_length: 128
+  num_workers: 0
+model:
+  seq_length: 128
+  vocab_size: 4096
+  cross_entropy_loss_fusion: false
+  apply_rope_fusion: false
+  deterministic_mode: true
+  disable_bf16_reduced_precision_matmul: true
+  transformer:
+    hidden_size: 256
+    ffn_hidden_size: 1024
+    num_layers: 4
+    num_attention_heads: 4
+    num_query_groups: 2
+    kv_channels: 64
+    pipeline_model_parallel_size: 2
+tokenizer:
+  vocab_size: 4096
+ddp:
+  overlap_param_gather: false
+optimizer:
+  overlap_param_gather: false
+validation:
+  eval_iters: 0
+  eval_interval: 10000
+scheduler:
+  lr_warmup_iters: 2
+  lr_decay_iters: 6
+rng:
+  seed: 1234
+checkpoint:
+  fully_parallel_save: true
+  most_recent_k: 3
+  ckpt_assume_constant_structure: true
+  save_rng_state_per_dp_rank: true
+  save_optim: true
+  save_rng: true
+  load_optim: true
+  load_rng: true
+  save_interval: 2
+  load: null
+logger:
+  log_interval: 1
+  tensorboard_dir: null
+  save_config_filepath: /tmp/bridge-run.yaml

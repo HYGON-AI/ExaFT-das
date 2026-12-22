@@ -3,7 +3,6 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="${FTCCL_ROOT:-$(cd "${script_dir}/../.." && pwd)}"
-source "${repo_root}/env.sh"
 
 strategy="${FTCCL_HSDP_RECOVERY_STRATEGY:-bypass}"
 launcher_args=("$@")
@@ -13,6 +12,27 @@ for ((i=0; i<${#launcher_args[@]}; i++)); do
     --recovery-strategy=*) strategy="${launcher_args[i]#*=}" ;;
   esac
 done
+
+if [[ "${strategy}" == "Warm_Standby" ]]; then
+  export FTCCL_PATCH_ENABLE=0 FTCCL_BYPASS_ENABLE=0 FTCCL_DETECT_ENABLE=0 FTCCL_HSDP_RECOVERY_WATCHER=0
+  unset FTCCL_RECOVERY_MODE
+  exec "${PYTHON_EXEC:-python3}" "${script_dir}/run_megatron_bridge_warm_standby.py" "$@"
+fi
+
+if [[ "${strategy}" == "Dynamic_Checkpoint" ]]; then
+  export FTCCL_PATCH_ENABLE=0 FTCCL_BYPASS_ENABLE=0 FTCCL_DETECT_ENABLE=0 FTCCL_HSDP_RECOVERY_WATCHER=0
+  unset FTCCL_RECOVERY_MODE
+  if [[ -n "${FTCCL_BRIDGE_MIDWARE_LIBRARY:-}" ]]; then
+    if [[ ! -r "${FTCCL_BRIDGE_MIDWARE_LIBRARY}" ]]; then
+      echo "unreadable Bridge middleware: ${FTCCL_BRIDGE_MIDWARE_LIBRARY}" >&2
+      exit 2
+    fi
+    export LD_PRELOAD="${FTCCL_BRIDGE_MIDWARE_LIBRARY}${LD_PRELOAD:+:${LD_PRELOAD}}"
+  fi
+  exec "${PYTHON_EXEC:-python3}" "${script_dir}/run_megatron_bridge_dynamic_checkpoint.py" "$@"
+fi
+
+source "${repo_root}/env.sh"
 
 if [[ -z "${FTCCL_HOSTFILE:-}" && ( -z "${SLURM_JOB_ID:-}" || -z "${SLURM_JOB_NODELIST:-}" ) ]]; then
   echo "use an active Slurm allocation or an explicitly allocated FTCCL_HOSTFILE" >&2
