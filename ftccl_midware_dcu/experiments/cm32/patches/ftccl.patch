@@ -1,0 +1,87 @@
+--- a/python/ftccl_megatron_patch/recovery_strategies/Warm_Standby/runtime.py
++++ b/python/ftccl_megatron_patch/recovery_strategies/Warm_Standby/runtime.py
+@@ -188 +188,2 @@
+-        placements[fault.rank] = self.args.spares[fault.rank]
++        for rank in plan.failed_ranks:
++            placements[rank] = self.args.spares[rank]
+@@ -211,0 +213,15 @@
++    def start(self):
++        if not self.args.cold_start:
++            for rank, placement in self.args.spares.items():
++                master = placement[0] if rank == 0 else self.args.workers[0][0]
++                self.launch(rank, placement, 1, standby=True, master=master)
++        for rank, placement in enumerate(self.args.workers):
++            self.launch(rank, placement, 0)
++        self.release_training()
++
++    def close(self):
++        for worker in self.owned:
++            worker.cancel()
++        for worker in self.owned:
++            worker.join()
++
+@@ -214,7 +230 @@
+-            if not self.args.cold_start:
+-                for rank, placement in self.args.spares.items():
+-                    master = placement[0] if rank == 0 else self.args.workers[0][0]
+-                    self.launch(rank, placement, 1, standby=True, master=master)
+-            for rank, placement in enumerate(self.args.workers):
+-                self.launch(rank, placement, 0)
+-            self.release_training()
++            self.start()
+@@ -228,4 +238 @@
+-            for worker in self.owned:
+-                worker.cancel()
+-            for worker in self.owned:
+-                worker.join()
++            self.close()
+--- a/python/ftccl_megatron_patch/recovery_strategies/Warm_Standby/strategy.py
++++ b/python/ftccl_megatron_patch/recovery_strategies/Warm_Standby/strategy.py
+@@ -18,0 +19,9 @@
++@dataclass(frozen=True)
++class NodeFault:
++    job: str
++    generation: int
++    host: str
++    ranks: tuple[int, ...]
++    state: str
++
++
+@@ -25,8 +34,17 @@
+-        if (event.job != context.job or event.generation != 0 or event.status == 0
+-                or event.pid <= 0 or event.rank not in range(len(context.workers))
+-                or context.workers[event.rank] != (event.host, event.device)):
+-            reasons.append("unmatched worker exit")
+-        if event.rank not in context.spares:
+-            reasons.append("failed rank has no assigned spare")
+-        if context.prewarm and event.rank not in context.ready:
+-            reasons.append("assigned standby is unavailable")
++        if isinstance(event, NodeFault):
++            members = tuple(r for r, (host, _) in enumerate(context.workers) if host == event.host)
++            if (event.job != context.job or event.generation != 0 or event.state != "DOWN"
++                    or not members or members != event.ranks or 0 in members):
++                reasons.append("unmatched node loss")
++            targets = event.ranks
++        else:
++            if (event.job != context.job or event.generation != 0 or event.status == 0
++                    or event.pid <= 0 or event.rank not in range(len(context.workers))
++                    or context.workers[event.rank] != (event.host, event.device)):
++                reasons.append("unmatched worker exit")
++            targets = (event.rank,)
++        for rank in targets:
++            if rank not in context.spares:
++                reasons.append("failed rank has no assigned spare")
++            if context.prewarm and rank not in context.ready:
++                reasons.append("assigned standby is unavailable")
+@@ -50,2 +68,3 @@
+-        activate = (event.rank,) if context.prewarm else ()
+-        survivors = tuple(rank for rank in ranks if rank != event.rank)
++        failed = event.ranks if isinstance(event, NodeFault) else (event.rank,)
++        activate = failed if context.prewarm else ()
++        survivors = tuple(rank for rank in ranks if rank not in failed)
+@@ -53 +72 @@
+-            strategy=self.name, generation=event.generation + 1, failed_ranks=(event.rank,),
++            strategy=self.name, generation=event.generation + 1, failed_ranks=failed,
+@@ -58 +77 @@
+-            launch_ranks=() if context.prewarm else (event.rank,),
++            launch_ranks=() if context.prewarm else failed,

@@ -1,0 +1,48 @@
+# DeepSeek-LLM 7B from the mounted config.json.
+train:
+  global_batch_size: 64
+  micro_batch_size: 1
+  train_iters: 20
+dataset:
+  seq_length: 512
+  num_workers: 0
+model:
+  seq_length: 512
+  cross_entropy_loss_fusion: false
+  apply_rope_fusion: false
+  deterministic_mode: true
+  disable_bf16_reduced_precision_matmul: true
+  transformer:
+    pipeline_model_parallel_size: 2
+    tensor_model_parallel_size: 4
+    sequence_parallel: true
+ddp:
+  average_in_collective: false
+  reduce_scatter_with_fp32_accumulation: false
+  grad_reduce_in_fp32: true
+  overlap_param_gather: false
+optimizer:
+  overlap_param_gather: false
+validation:
+  eval_iters: 0
+  eval_interval: 10000
+scheduler:
+  lr_warmup_iters: 2
+  lr_decay_iters: 20
+rng:
+  seed: 1234
+checkpoint:
+  fully_parallel_save: true
+  most_recent_k: 2
+  ckpt_assume_constant_structure: true
+  save_rng_state_per_dp_rank: true
+  save_optim: true
+  save_rng: true
+  load_optim: true
+  load_rng: true
+  save_interval: 4
+  load: null
+logger:
+  log_interval: 1
+  tensorboard_dir: null
+  save_config_filepath: /tmp/bridge-run.yaml
