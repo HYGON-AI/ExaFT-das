@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 
 datatest_repo_root() {
   local script_dir="$1"

@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Auto-install the FTCCl Megatron runtime patch when PYTHONPATH points here."""
 
 try:

@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Extension contract: a fourth policy uses the same selector and ERC plan."""
 from dataclasses import replace
 from pathlib import Path

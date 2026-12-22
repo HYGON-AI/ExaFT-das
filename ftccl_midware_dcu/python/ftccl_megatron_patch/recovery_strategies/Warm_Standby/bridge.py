@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Native Bridge persistence. Publish a source only after the global save barrier."""
 
 from importlib import import_module

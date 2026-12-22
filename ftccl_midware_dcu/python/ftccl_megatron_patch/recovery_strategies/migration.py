@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Spare-rank migration feasibility, paper cost and replacement plan."""
 from dataclasses import dataclass
 from typing import Optional

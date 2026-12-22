@@ -1,5 +1,3 @@
-// SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 #include <hip/hip_runtime.h>
 #include <mpi.h>
 #include <nccl.h>

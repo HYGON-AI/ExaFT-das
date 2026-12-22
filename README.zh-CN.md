@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-本分支基于 [计算所 FTCCL 的 practice 分支](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13)，由海光整理 HCU 平台说明、日志和许可证标识。详见[组件与版权说明](THIRD_PARTY_NOTICES.md)。
+本分支基于 [计算所 FTCCL 的 practice 分支](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13)，由海光整理 HCU 平台说明和诊断日志。详见[组件与版权说明](THIRD_PARTY_NOTICES.md)。
 
 本分支还包含[动态检查点](ftccl_midware_dcu/experiments/dynamic_checkpoint/)、[热备](ftccl_midware_dcu/experiments/warm_standby/)和 [32 节点 Cluster Manager 实验](ftccl_midware_dcu/experiments/cm32/README.md)。CM32 的 Bridge、Core 版本和外部依赖请以实验说明为准。
 

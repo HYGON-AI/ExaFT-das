@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Exercise reports, exposure reconciliation, and as-of risk validity."""
 
 from datetime import datetime, timedelta, timezone

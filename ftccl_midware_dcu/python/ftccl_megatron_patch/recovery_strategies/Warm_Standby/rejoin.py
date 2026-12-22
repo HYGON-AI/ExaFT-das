@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Interrupt only the old communication generation on an FTCCL rejoin ticket."""
 
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +36,7 @@ def watch_training(resident, spec, train, ready):
     @wraps(native_log)
     def synchronized_log(*args, **kwargs):
         # Do not enqueue a new RCCL collective until all ranks finished their update.
-        # The existing rendezvous store runs on the CPU, independently of the HCU.
+        # The existing rendezvous store runs on the CPU, independently of the DCU.
         nonlocal iteration
         iteration += 1
         at_boundary.set()

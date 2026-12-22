@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Isolate the inner controller and the node agents under the outer test job."""
 
 from inner import TRAIN, ALL, cmd, verify_controller, require_job, log, node_info

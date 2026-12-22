@@ -1,6 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
-"""Opt-in real HCU collective interruption test; reserves devices 0 and 1."""
+"""Opt-in real DCU collective interruption test; reserves devices 0 and 1."""
 import os
 from pathlib import Path
 import signal

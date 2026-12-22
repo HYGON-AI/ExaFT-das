@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Select candidate hosts using scheduler records only. No node connections or job steps."""
 import concurrent.futures
 import datetime

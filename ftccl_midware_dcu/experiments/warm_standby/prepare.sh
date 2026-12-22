@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # The supervisor calls this once per process. The Slurm step owns the container.
 set -euo pipefail
 host=$1

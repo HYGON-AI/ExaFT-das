@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """CAR selection over registered strategies; execution belongs to ERC."""
 from dataclasses import asdict, dataclass, is_dataclass, replace
 

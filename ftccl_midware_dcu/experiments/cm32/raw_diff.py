@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Compare retained tensors after the round, including BF16 bits, in CPU-only chunks."""
 import hashlib
 import json

@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 from __future__ import annotations
 
 import argparse
@@ -633,7 +631,7 @@ def launch_hostfile_ranks(args, *, command, base_env, sync_dir, log_dir, project
     mpirun_env = os.environ.copy()
     # Do not preload the middleware into mpirun or into the shell that sources
     # env.sh. Each worker installs the middleware only after the training
-    # conda environment is active, matching the original HCU launch pattern.
+    # conda environment is active, matching the original DCU launch pattern.
     mpirun_env.pop("LD_PRELOAD", None)
     mpirun_env.pop("PYTHONPATH", None)
     mpirun_env["PRTE_MCA_state_base_error_non_zero_exit"] = "0"

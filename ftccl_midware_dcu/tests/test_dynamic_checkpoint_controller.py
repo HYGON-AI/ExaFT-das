@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Control decisions and checkpoint-owned plan recovery without an accelerator."""
 
 from dataclasses import replace

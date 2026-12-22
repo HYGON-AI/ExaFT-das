@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """FTCCL supervisor for a worker-exit event and one replacement generation."""
 
 from dataclasses import asdict

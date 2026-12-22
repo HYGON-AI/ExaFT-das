@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """DeepSeek-LLM-7B architecture from the local Hugging Face config, Bridge pretraining."""
 import argparse
 import json

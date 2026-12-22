@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
+# Modifications Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 set -euo pipefail
 
 ftccl=$1

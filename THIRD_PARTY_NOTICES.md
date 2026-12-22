@@ -22,10 +22,10 @@ with the bundled code.
 
 The HCU build option changes RCCL diagnostic labels in the backend's
 CMakeLists.txt and src/graph/topo.cc. The topology XML format is unchanged.
-FTCCL changes include documentation, source headers and HCU diagnostics.
+FTCCL changes include documentation and HCU diagnostics.
 The [CM32 experiment](ftccl_midware_dcu/experiments/cm32/README.md)
-pins the updated warm standby sources in base.json and adjusts the patch
-line numbers for their headers. It retains the original Cluster Manager pins.
+updates only the warm standby worker digest in base.json. The patches and
+Cluster Manager source digests are unchanged from upstream.
 
 ## External software
 

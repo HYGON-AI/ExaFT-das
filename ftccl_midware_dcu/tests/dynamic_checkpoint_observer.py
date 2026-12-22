@@ -1,6 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
-"""Record native checkpoint events for the real HCU validation runs."""
+"""Record native checkpoint events for the real DCU validation runs."""
 
 import importlib.metadata
 import importlib

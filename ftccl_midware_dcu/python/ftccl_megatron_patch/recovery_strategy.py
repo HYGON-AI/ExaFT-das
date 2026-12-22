@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Recovery strategy contract, shared plan and startup registry."""
 from dataclasses import asdict, dataclass, field
 from math import isfinite

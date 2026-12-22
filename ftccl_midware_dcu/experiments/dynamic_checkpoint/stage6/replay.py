@@ -1,6 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
-"""Replay a measured HCU profile with controlled data from the native CM serializer."""
+"""Replay a measured DCU profile with controlled data from the native CM serializer."""
 
 import argparse
 from dataclasses import replace

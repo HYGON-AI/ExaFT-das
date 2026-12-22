@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
+# Modifications Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 """Megatron fixed-rank migration from a committed iteration snapshot.
 
 Both survivors and replacements execute the same pretrain initialization.

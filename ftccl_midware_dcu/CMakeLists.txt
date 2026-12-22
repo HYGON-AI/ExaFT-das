@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 cmake_minimum_required(VERSION 3.18)
 
 set(_default_hip_path "${HIP_PATH}")

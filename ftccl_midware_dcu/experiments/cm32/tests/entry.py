@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Exercise actual batch arguments, CM, rank placement and FTCCL planning offline."""
 from pathlib import Path
 import os, sys, json, subprocess, tempfile

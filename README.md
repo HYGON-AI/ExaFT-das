@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Based on [FTCCL practice from ICT, CAS](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13). Hygon changes cover HCU documentation, diagnostic labels and license headers. See [component notices](THIRD_PARTY_NOTICES.md).
+Based on [FTCCL practice from ICT, CAS](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13). Hygon changes cover HCU documentation and diagnostic labels. See [component notices](THIRD_PARTY_NOTICES.md).
 
 This branch includes [dynamic checkpointing](ftccl_midware_dcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_dcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_dcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
 

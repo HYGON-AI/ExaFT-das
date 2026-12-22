@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Exercise stage-six data sources through the existing Controller and solver."""
 
 from datetime import datetime, timedelta, timezone

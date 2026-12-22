@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Submit the pending CM cases using free nodes inside the selected live allocations."""
 import fcntl
 import os

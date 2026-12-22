@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Shared arithmetic and measured inputs; policies live in individual strategies."""
 from dataclasses import dataclass
 from math import isfinite

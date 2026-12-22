@@ -1,6 +1,4 @@
-# SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
-"""Validate the Cost Model against the archived stage-three HCU traces."""
+"""Validate the Cost Model against the archived stage-three DCU traces."""
 
 import argparse
 import csv
