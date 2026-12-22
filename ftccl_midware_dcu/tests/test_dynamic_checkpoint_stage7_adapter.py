@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Verify the Cluster Manager hardware and NHC producer formats."""
 
 from datetime import datetime, timedelta, timezone

@@ -1,4 +1,6 @@
-"""DCU-only probe: peer SIGKILL during an active collective, survivor stays alive."""
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
+"""HCU-only probe: peer SIGKILL during an active collective, survivor stays alive."""
 import os
 from pathlib import Path
 import sys

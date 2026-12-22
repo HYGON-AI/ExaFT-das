@@ -18,6 +18,11 @@ project(rccl LANGUAGES C CXX)
 
 # Build options
 #==================================================================================================
+# Hygon modification: select HCU display names without changing topology XML.
+option(FTCCL_HCU "Display HCU link names in RCCL diagnostics" OFF)
+if(FTCCL_HCU)
+  add_definitions(-DFTCCL_HCU)
+endif()
 option(BUILD_ADDRESS_SANITIZER                 "Enable address sanitizer"                      OFF)
 option(BUILD_BFD                               "Enable custom backtrace (if bfd.h exists)"     OFF)
 option(BUILD_FILE_REORG_BACKWARD_COMPATIBILITY "File/folder reorg with backward compatibility" ON)

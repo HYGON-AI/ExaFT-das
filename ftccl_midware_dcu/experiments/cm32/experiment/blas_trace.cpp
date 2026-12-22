@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 // Per-thread observations for the instrumented weight-gradient call only.
 // The original arguments, selected algorithm and return value are passed through.
 #include <hipblaslt/hipblaslt-ext.hpp>

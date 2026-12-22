@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Historical fault event rates and independent-node checkpoint rollback risk."""
 
 from __future__ import annotations

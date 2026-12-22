@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # One Slurm step and one container per host. Each FTCCL worker still has a separate agent.
 set -euo pipefail
 host=$1
@@ -83,7 +85,7 @@ if [[ $# == 3 ]]; then
 fi
 [[ $(hostname -s) == "$host" && "$SLURM_STEP_GPUS" =~ ^(0-7|0,1,2,3,4,5,6,7)$ ]]
 container="ftccl-$(basename "$(dirname "$NK_ROOT")")-$(basename "$NK_ROOT")-$host"
-echo "$(date -Ins) host=$host phase=$4 job=$SLURM_JOB_ID step=$SLURM_STEP_ID DCU=$SLURM_STEP_GPUS"
+echo "$(date -Ins) host=$host phase=$4 job=$SLURM_JOB_ID step=$SLURM_STEP_ID HCU=$SLURM_STEP_GPUS"
 if [[ $4 == attach ]]; then
     [[ "$host" == "$WS_SPARE" && "$SLURM_JOB_ID" == "$FTCCL_JOB_ID" ]]
     [[ "$(docker inspect --format '{{index .Config.Labels "ftccl.inner"}}' "$container")" == "$NK_ROOT" ]]

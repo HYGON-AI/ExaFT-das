@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # Offline only. No cluster access, job allocation, container launch or compilation.
 set -euo pipefail
 unset LD_PRELOAD PYTHONPATH PYTHONOPTIMIZE FT_RUN FT_DATA

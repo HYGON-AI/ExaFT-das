@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Process-scoped CPU SHM and resume RNG compatibility for Bridge workers."""
 
 from contextlib import contextmanager

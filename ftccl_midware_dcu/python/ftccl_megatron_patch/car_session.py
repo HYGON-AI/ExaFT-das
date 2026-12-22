@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """CAR supervisor and worker protocol on the existing private shared run directory.
 
 Only the supervisor commits progress and publishes a recovery decision. File

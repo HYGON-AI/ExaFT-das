@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 set -euo pipefail
 
 ftccl=$1
@@ -43,7 +45,7 @@ for gpu in "${gpus[@]}"; do
     card="/dev/dri/${cards[0]##*/}"
     busy=$(cat "$sys/gpu_busy_percent")
     used=$(cat "$sys/mem_info_vram_used")
-    printf 'node=%s job=%s step=%s dcu=%s busy=%s vram_bytes=%s/%s\n' \
+    printf 'node=%s job=%s step=%s hcu=%s busy=%s vram_bytes=%s/%s\n' \
         "$(hostname -s)" "$SLURM_JOB_ID" "$SLURM_STEP_ID" "$gpu" "$busy" "$used" "$(cat "$sys/mem_info_vram_total")"
     [[ -c "$render" && -c "$card" && "$busy" == 0 && "$used" -lt 67108864 ]]
     devices+=(--device="$render" --device="$card" --group-add "$(stat -c %g "$render")")

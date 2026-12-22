@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # Run on a Slurm compute node with a separate, already assigned pool of workers.
 set -euo pipefail
 : "${SLURM_JOB_ID:?}" "${WS_BRIDGE:?}" "${WS_CORE:?}" "${WS_MIDDLEWARE:?}" "${WS_CACHE:?}" "${WS_IMAGE:?}"

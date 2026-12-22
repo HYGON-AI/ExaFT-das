@@ -62,4 +62,4 @@ python3 -B ftccl_midware_dcu/tests/test_dynamic_checkpoint_profiler.py
 python3 -B ftccl_midware_dcu/tests/test_dynamic_checkpoint_risk_model.py
 ```
 
-小规模实机验证沿用 `compute.sh` 和 `train_case.sh`，使用已经验收的 Llama 3.2 1B 训练配置，单节点双 DCU、固定每两步保存、共六步。复用阶段二同配置精度基线。第 2 步完成全局提交后，在第 3 步杀 Rank 1，由 FTCCL 原有恢复启动器加载第 2 步。实验目录保留启动命令、各 Rank 日志、恢复记录、精度结果、原始采集及摘要，最后清理 checkpoint 数据。
+小规模实机验证沿用 `compute.sh` 和 `train_case.sh`，使用已经验收的 Llama 3.2 1B 训练配置，单节点双 HCU、固定每两步保存、共六步。复用阶段二同配置精度基线。第 2 步完成全局提交后，在第 3 步杀 Rank 1，由 FTCCL 原有恢复启动器加载第 2 步。实验目录保留启动命令、各 Rank 日志、恢复记录、精度结果、原始采集及摘要，最后清理 checkpoint 数据。

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """CAR decision publication; all candidate logic belongs to registered strategies."""
 from . import car
 from .recovery_execution import decode_plan

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Keep the initialized training interpreter and HIP context alive until activation."""
 
 import os
@@ -76,7 +78,7 @@ def _initialize(directory, spec):
     from .bridge import train
 
     if not torch.version.hip or torch.cuda.device_count() != 1 or not torch.distributed.is_nccl_available():
-        raise RuntimeError("expected one visible DCU with HIP and RCCL")
+        raise RuntimeError("expected one visible HCU with HIP and RCCL")
     torch.cuda.set_device(0)
     torch.cuda.init()
     rccl = torch.cuda.nccl.version()

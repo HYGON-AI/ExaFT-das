@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # Source in the private controller process only. Containers get the Bridge environment.
 lab=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1

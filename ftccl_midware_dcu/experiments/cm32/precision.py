@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Compare like-for-like updates. Never replace the original step 9 with its replay."""
 from collections import Counter
 import json

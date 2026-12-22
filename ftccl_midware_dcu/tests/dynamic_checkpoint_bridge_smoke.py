@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Exercise the verified Hygon Bridge recipe alone, through FTCCL, and on resume."""
 
 import importlib.metadata

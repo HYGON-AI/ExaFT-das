@@ -2,6 +2,10 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+Based on [FTCCL practice from ICT, CAS](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13). Hygon changes cover HCU documentation, diagnostic labels and license headers. See [component notices](THIRD_PARTY_NOTICES.md).
+
+This branch includes [dynamic checkpointing](ftccl_midware_dcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_dcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_dcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
+
 Large-scale distributed training runs for days on thousands of accelerators,
 and a single rank failure can abort the whole job. FTCCL lets a training job
 survive rank failures instead of losing the run: depending on the failure and
@@ -13,11 +17,11 @@ FTCCL is the recovery counterpart of
 [CCL-D](https://github.com/hpdss-group/CCL-D), which detects and localises
 communication faults inside the communication library; together they cover
 fault detection and recovery for distributed training. FTCCL is developed for
-DCU/RCCL systems (a CUDA/NCCL implementation is included in this repository
+HCU/RCCL systems (a CUDA/NCCL implementation is included in this repository
 as well) and integrates with Megatron-LM jobs running under Slurm or OpenMPI.
 
 FTCCL is a fault-tolerant collective communication framework for distributed
-training on DCU/RCCL systems. Its recovery workflow provides three paths:
+training on HCU/RCCL systems. Its recovery workflow provides three paths:
 
 - **Framework checkpoint** restarts the job from the latest complete Megatron
   checkpoint and restores the saved training state.
@@ -44,7 +48,7 @@ checkpoint, bypass, and migration use the common validation workflow below.
   feasibility / cost / plan interface.
 - **DP and HSDP** — both data-parallel layouts share the same launch and
   recovery implementation.
-- **DCU/RCCL native** — a modified RCCL backend plus a HIP/RCCL interposer
+- **HCU/RCCL native** — a modified RCCL backend plus a HIP/RCCL interposer
   middleware; a CUDA/NCCL implementation is included as well.
 
 ## Repository structure
@@ -55,7 +59,7 @@ FTCCL/
 ├── ftccl_midware_dcu/
 │   ├── src/                      HIP/RCCL native interposer
 │   ├── python/
-│   │   ├── dcu_megatron/         DCU Megatron compatibility layer
+│   │   ├── dcu_megatron/         HCU Megatron compatibility layer
 │   │   └── ftccl_megatron_patch/  Recovery and CAR runtime
 │   ├── scripts/                  Build, launch, recovery, and validation entries
 │   ├── tests/                    Runtime, protocol, and launcher tests
@@ -63,31 +67,31 @@ FTCCL/
 ├── datatest/                    Measurement and result-summary scripts
 ├── ftccl_lib/                   CUDA/NCCL implementation
 ├── ftccl_midware/               CUDA/NCCL middleware
-├── env.sh                       DCU repository paths and FTCCL runtime defaults
+├── env.sh                       HCU repository paths and FTCCL runtime defaults
 ├── README.md
 └── README.zh-CN.md
 ```
 
-The DCU implementation consists of `custom-rccl-dtk-26.04/` and
+The HCU implementation consists of `custom-rccl-dtk-26.04/` and
 `ftccl_midware_dcu/`. Megatron-LM is an external dependency and is not vendored
 in this repository. Generated `build/`, `runs/`, and result directories are
 ignored by Git.
 
 ## Requirements
 
-Use a DCU software stack whose driver, DTK/HIP compiler, PyTorch, RCCL, and MPI
+Use a HCU software stack whose driver, DTK/HIP compiler, PyTorch, RCCL, and MPI
 installations are mutually compatible. The reference environment is:
 
 | Component | Reference configuration |
 | --- | --- |
 | DTK/HIP | DTK 26.04 |
-| PyTorch | `2.9.0+das.opt1.dtk2604` DCU build |
+| PyTorch | `2.9.0+das.opt1.dtk2604` HCU build |
 | Python | 3.10 or later; reference version 3.11.9 |
 | MPI | OpenMPI 5.0.3 with development headers and `mpicxx` |
 | Build tools | CMake 3.18 or later, Make, Git, C++17 compiler, `hipcc`, `rocm-cmake` |
-| Megatron | External DCU-compatible checkout based on Megatron Core 0.15.0 |
+| Megatron | External HCU-compatible checkout based on Megatron Core 0.15.0 |
 
-Activate the platform-provided DCU/DTK, Python, MPI, and network environment
+Activate the platform-provided HCU/DTK, Python, MPI, and network environment
 before using FTCCL. Use the same absolute repository, library, and Python paths
 on every worker node.
 
@@ -96,17 +100,17 @@ on every worker node.
 ### 1. Check out FTCCL and Megatron-LM
 
 ```bash
-git clone https://github.com/hpdss-group/FTCCL.git
+git clone --branch codex/opensource https://github.com/tangwensheng/FTCCL.git
 cd FTCCL
 export FTCCL_ROOT="$PWD"
 
-# Use the DCU-compatible Megatron port for the target platform.
+# Use the HCU-compatible Megatron port for the target platform.
 git clone --branch core_v0.15.0 --depth 1 \
   https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
 export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
 ```
 
-The upstream tag is the source baseline. DCU execution requires a Megatron port
+The upstream tag is the source baseline. HCU execution requires a Megatron port
 matched to the selected DTK/PyTorch stack.
 
 ### 2. Install Python dependencies
@@ -140,18 +144,21 @@ command -v python3 hipcc mpicxx cmake
 
 Build the modified RCCL backend:
 
+HCU builds use `-DFTCCL_HCU=ON` to show HSL in RCCL diagnostics. Omit this option on other platforms. Keep the existing directory names, environment variables and smoke-test markers unchanged.
+
 ```bash
 CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -S custom-rccl-dtk-26.04 \
   -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
+  -DFTCCL_HCU=ON \
   -DGPU_TARGETS="$GPU_TARGETS"
 
 cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
 ```
 
-Build the DCU middleware against that backend:
+Build the HCU middleware against that backend:
 
 ```bash
 CXX="$(command -v hipcc)" cmake \
@@ -408,7 +415,7 @@ Use matched model, topology, batch, optimizer, seed, allocation, and fault
 placement settings for every compared recovery method. Record:
 
 - the FTCCL and external Megatron commits;
-- DCU, DTK, PyTorch, RCCL, and MPI versions;
+- HCU, DTK, PyTorch, RCCL, and MPI versions;
 - training and spare hostfiles, parallel topology, and model configuration;
 - the failure rank or replica and injection point;
 - complete per-rank logs and the first successful post-failure optimizer step;

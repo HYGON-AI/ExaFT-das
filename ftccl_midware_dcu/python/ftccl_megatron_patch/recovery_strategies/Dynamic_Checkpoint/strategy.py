@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Use Megatron Bridge's native checkpoint manager with NVRx CPU SHM staging."""
 
 from contextlib import contextmanager, nullcontext

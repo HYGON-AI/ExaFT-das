@@ -1,4 +1,6 @@
-"""Run on CPU in the training image. No model, FTCCL, Slurm or DCU required."""
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
+"""Run on CPU in the training image. No model, FTCCL, Slurm or HCU required."""
 import hashlib
 import json
 import os

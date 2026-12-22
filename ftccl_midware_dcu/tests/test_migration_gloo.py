@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Real process death + replacement, fixed world and exact training comparison."""
 import os
 from pathlib import Path

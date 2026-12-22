@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Inject one real process failure; the migration supervisor independently recovers it."""
 import dataclasses
 from pathlib import Path

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # One Slurm step and one container per host. Each FTCCL worker still has a separate agent.
 set -euo pipefail
 host=$1
@@ -61,7 +63,7 @@ if [[ ${4-} != --on-node ]]; then
 fi
 [[ $(hostname -s) == "$host" ]]
 [[ "$SLURM_STEP_GPUS" == 0-7 || "$SLURM_STEP_GPUS" == 0,1,2,3,4,5,6,7 ]]
-printf 'host=%s job=%s step=%s DCU=%s\n' "$host" "$SLURM_JOB_ID" "$SLURM_STEP_ID" "$SLURM_STEP_GPUS"
+printf 'host=%s job=%s step=%s HCU=%s\n' "$host" "$SLURM_JOB_ID" "$SLURM_STEP_ID" "$SLURM_STEP_GPUS"
 docker image inspect --format '{{.Id}}' "$WS_IMAGE"
 cards=(--device=/dev/kfd --device=/dev/mkfd)
 for i in {0..7}; do

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Extract per-rank evidence for one completed CM matrix round on a CPU step."""
 import json
 import os

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Two-step, no-fault diagnostic for the first differing tensor. Experiment only."""
 
 import json

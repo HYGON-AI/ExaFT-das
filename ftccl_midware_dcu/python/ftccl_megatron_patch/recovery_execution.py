@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """ERC validation of plans supported by the snapshot/framework adapter."""
 from dataclasses import replace
 

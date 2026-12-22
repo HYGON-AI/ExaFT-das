@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 from __future__ import annotations
 
 import atexit
@@ -329,7 +331,7 @@ def _discover_training_modules() -> tuple[Any, ...]:
         dcu_training = None
 
     if dcu_training is not None and dcu_training not in modules:
-        # The DCU adaptor forwards Megatron training calls to this module.
+        # The HCU adaptor forwards Megatron training calls to this module.
         # Make it primary so recovery wraps the function body that actually runs.
         modules.insert(0, dcu_training)
     return tuple(modules)

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 # Loaded by the launcher. Keep the outer Slurm PATH untouched.
 : "${FT_HOME:?run start.sh}"
 export NK_INSTALL="$FT_HOME/runtime/slurm" NK_MUNGE="$FT_HOME/runtime/munge"

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Cold/Warm/Healthy experiment only. Preserve real operands across buffer reuse."""
 import ctypes
 import hashlib

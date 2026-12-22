@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Test-only observation of full final state and pre-reduction per-rank losses."""
 import functools
 import inspect

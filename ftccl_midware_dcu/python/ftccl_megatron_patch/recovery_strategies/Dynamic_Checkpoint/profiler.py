@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Opt-in observations of the native Bridge/NVRx CPU SHM checkpoint path."""
 
 from collections import defaultdict

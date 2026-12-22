@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """Megatron fixed-rank migration from a committed iteration snapshot.
 
 Both survivors and replacements execute the same pretrain initialization.
@@ -147,7 +149,7 @@ def install_migration_runtime(*, car_mode=False) -> None:
 
     modules = _discover_training_modules()
     if len(modules) != 1:
-        raise RuntimeError("migration bootstrap needs validation for the installed DCU training adaptor")
+        raise RuntimeError("migration bootstrap needs validation for the installed HCU training adaptor")
     training = modules[0]
     if getattr(training.pretrain, "_ftccl_migration", False):
         return

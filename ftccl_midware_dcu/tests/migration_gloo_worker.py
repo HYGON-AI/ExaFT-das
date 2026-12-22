@@ -1,7 +1,9 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 """CPU integration harness for the actual migration adapter.
 
 Uses real torch/Gloo/Adam and a small Megatron API fixture. It does not claim
-DCU or bundled-Megatron coverage.
+HCU or bundled-Megatron coverage.
 """
 import os
 from pathlib import Path

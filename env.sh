@@ -1,6 +1,8 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright (c) 2026, Institute of Computing Technology, Chinese Academy of Sciences
 
 #!/usr/bin/env bash
-# Activate the site's DCU/DTK, Python, and MPI environment before sourcing this
+# Activate the site's HCU/DTK, Python, and MPI environment before sourcing this
 # file. Network interfaces and vendor plugins remain site configuration.
 
 export PYTHONNOUSERSITE="${PYTHONNOUSERSITE:-1}"

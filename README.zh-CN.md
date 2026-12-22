@@ -2,6 +2,10 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
+本分支基于 [计算所 FTCCL 的 practice 分支](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13)，由海光整理 HCU 平台说明、日志和许可证标识。详见[组件与版权说明](THIRD_PARTY_NOTICES.md)。
+
+本分支还包含[动态检查点](ftccl_midware_dcu/experiments/dynamic_checkpoint/)、[热备](ftccl_midware_dcu/experiments/warm_standby/)和 [32 节点 Cluster Manager 实验](ftccl_midware_dcu/experiments/cm32/README.md)。CM32 的 Bridge、Core 版本和外部依赖请以实验说明为准。
+
 大规模分布式训练要在数千张加速卡上连续运行数天，单个 rank 故障就可能让整个
 作业前功尽弃。FTCCL 让训练作业在 rank 故障后恢复继续、而不是整单丢失：根据
 故障情形与成本权衡，它可以从最近一次框架 checkpoint 重启、移除故障副本后
@@ -9,10 +13,10 @@
 
 FTCCL 与 [CCL-D](https://github.com/hpdss-group/CCL-D) 配套——CCL-D 在通信库
 内部完成故障检测与定位，FTCCL 负责故障后的恢复——两者共同覆盖分布式训练的
-故障检测与恢复。FTCCL 面向 DCU/RCCL 系统开发（仓库同时包含 CUDA/NCCL
+故障检测与恢复。FTCCL 面向 HCU/RCCL 系统开发（仓库同时包含 CUDA/NCCL
 实现），可与 Slurm 或 OpenMPI 作业中的 Megatron-LM 训练集成。
 
-FTCCL 是面向 DCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
+FTCCL 是面向 HCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
 
 - **框架 Checkpoint** 使用 Megatron 自身的 checkpoint 机制重启作业，并从最近一次完整
   checkpoint 恢复训练状态。
@@ -34,7 +38,7 @@ DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass �
   checkpoint、bypass、migration 之间选择。
 - **可扩展策略接口**——新的恢复策略可通过可行性 / 成本 / 计划接口接入。
 - **DP 与 HSDP**——两种数据并行布局共用同一套启动与恢复实现。
-- **DCU/RCCL 原生**——带扩展的 RCCL 后端加 HIP/RCCL 拦截中间件；同时包含
+- **HCU/RCCL 原生**——带扩展的 RCCL 后端加 HIP/RCCL 拦截中间件；同时包含
   CUDA/NCCL 实现。
 
 ## 仓库结构
@@ -45,7 +49,7 @@ FTCCL/
 ├── ftccl_midware_dcu/
 │   ├── src/                      HIP/RCCL 原生拦截层
 │   ├── python/
-│   │   ├── dcu_megatron/         DCU Megatron 兼容层
+│   │   ├── dcu_megatron/         HCU Megatron 兼容层
 │   │   └── ftccl_megatron_patch/  恢复与 CAR 运行时
 │   ├── scripts/                  编译、启动、恢复与验证入口
 │   ├── tests/                    运行时、协议和启动器测试
@@ -53,30 +57,30 @@ FTCCL/
 ├── datatest/                    测量与结果汇总脚本
 ├── ftccl_lib/                   CUDA/NCCL 实现
 ├── ftccl_midware/               CUDA/NCCL 中间层
-├── env.sh                       DCU 仓库路径和 FTCCL 运行默认值
+├── env.sh                       HCU 仓库路径和 FTCCL 运行默认值
 ├── README.md
 └── README.zh-CN.md
 ```
 
-DCU 实现由 `custom-rccl-dtk-26.04/` 和 `ftccl_midware_dcu/` 组成。
+HCU 实现由 `custom-rccl-dtk-26.04/` 和 `ftccl_midware_dcu/` 组成。
 Megatron-LM 是外部依赖，不包含在本仓库中。Git 会忽略生成的 `build/`、
 `runs/` 和结果目录。
 
 ## 环境要求
 
-DCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的软件栈。
+HCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的软件栈。
 参考环境如下：
 
 | 组件 | 参考配置 |
 | --- | --- |
 | DTK/HIP | DTK 26.04 |
-| PyTorch | `2.9.0+das.opt1.dtk2604` DCU 版本 |
+| PyTorch | `2.9.0+das.opt1.dtk2604` HCU 版本 |
 | Python | 3.10 及以上；参考版本为 3.11.9 |
 | MPI | OpenMPI 5.0.3，包含开发头文件和 `mpicxx` |
 | 编译工具 | CMake 3.18 及以上、Make、Git、C++17 编译器、`hipcc`、`rocm-cmake` |
-| Megatron | 基于 Megatron Core 0.15.0 的外部 DCU 兼容版本 |
+| Megatron | 基于 Megatron Core 0.15.0 的外部 HCU 兼容版本 |
 
-使用 FTCCL 前，先激活平台提供的 DCU/DTK、Python、MPI 和网络环境。
+使用 FTCCL 前，先激活平台提供的 HCU/DTK、Python、MPI 和网络环境。
 所有 worker 节点需使用相同的仓库、动态库和 Python 绝对路径。
 
 ## 安装
@@ -84,17 +88,17 @@ DCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 ### 1. 获取 FTCCL 和 Megatron-LM
 
 ```bash
-git clone https://github.com/hpdss-group/FTCCL.git
+git clone --branch codex/opensource https://github.com/tangwensheng/FTCCL.git
 cd FTCCL
 export FTCCL_ROOT="$PWD"
 
-# 实际运行时请使用与目标平台匹配的 DCU Megatron 版本。
+# 实际运行时请使用与目标平台匹配的 HCU Megatron 版本。
 git clone --branch core_v0.15.0 --depth 1 \
   https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
 export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
 ```
 
-上游 tag 是源码基线。DCU 执行需要与所选 DTK/PyTorch 软件栈匹配的
+上游 tag 是源码基线。HCU 执行需要与所选 DTK/PyTorch 软件栈匹配的
 Megatron 适配版本。
 
 ### 2. 安装 Python 依赖
@@ -127,18 +131,21 @@ command -v python3 hipcc mpicxx cmake
 
 编译修改后的 RCCL 后端：
 
+HCU 构建使用 `-DFTCCL_HCU=ON`，让 RCCL 诊断信息显示 HSL。其他平台请省略该选项。目录名、环境变量和冒烟测试成功标记沿用原有名称。
+
 ```bash
 CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -S custom-rccl-dtk-26.04 \
   -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
+  -DFTCCL_HCU=ON \
   -DGPU_TARGETS="$GPU_TARGETS"
 
 cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
 ```
 
-使用该后端编译 DCU 中间层：
+使用该后端编译 HCU 中间层：
 
 ```bash
 CXX="$(command -v hipcc)" cmake \
@@ -377,7 +384,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 记录以下内容：
 
 - FTCCL 和外部 Megatron 的 commit；
-- DCU、DTK、PyTorch、RCCL 和 MPI 版本；
+- HCU、DTK、PyTorch、RCCL 和 MPI 版本；
 - 训练与备用 hostfile、并行拓扑和模型配置；
 - 故障 rank 或 replica 以及注入时刻；
 - 完整的各 rank 日志和故障后首个成功优化器步；
