@@ -7,6 +7,9 @@ HIPCC=$(HIP_PATH)/bin/hipcc
 
 EXE=rccl_prim_test
 CXXFLAGS = -O3 -g -I/opt/rocm/rocrand/include
+ifeq ($(FTCCL_HCU),ON)
+CXXFLAGS += -DFTCCL_HCU
+endif
 
 all: $(EXE)
 

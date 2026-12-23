@@ -20,12 +20,20 @@ with the bundled code.
 
 ## Hygon changes
 
-The bundled RCCL and NCCL source trees, including their diagnostic tools,
-are unchanged from the FTCCL revision linked above.
-FTCCL changes include documentation and HCU diagnostics.
-The [CM32 experiment](ftccl_midware_dcu/experiments/cm32/README.md)
-updates only the warm standby worker digest in base.json. The patches and
-Cluster Manager source digests are unchanged from upstream.
+Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+
+All bundled components in the table come from the [fixed FTCCL source tree](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13).
+The NCCL tree and original license texts are unchanged. The RCCL documentation
+[license page](custom-rccl-dtk-26.04/docs/license.rst) includes the parent
+[LICENSE.txt](custom-rccl-dtk-26.04/LICENSE.txt) by reference.
+
+Hygon changes in `custom-rccl-dtk-26.04/` cover optional HCU diagnostic labels,
+build messages, test identifiers, tool output and the RDMA plugin's HIP library
+check. Selected RCCL documentation and a topology fixture use LF line endings.
+The loader still uses the original ABI symbols and topology input names.
+The middleware directory and Megatron adapter use HCU names. The CM32
+[experiment](ftccl_midware_hcu/experiments/cm32/README.md) pins the updated
+warm standby sources. External Cluster Manager pins and patches remain unchanged.
 
 ## External software
 

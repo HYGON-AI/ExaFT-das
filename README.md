@@ -2,9 +2,17 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Based on [FTCCL practice from ICT, CAS](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13). Hygon changes cover HCU documentation and diagnostic labels. See [component notices](THIRD_PARTY_NOTICES.md).
+Upstream repository: [hpdss-group/FTCCL](https://github.com/hpdss-group/FTCCL)
 
-This branch includes [dynamic checkpointing](ftccl_midware_dcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_dcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_dcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
+Upstream branch: `practice`
+
+Upstream commit: [`8ab0d165358acd25efb57668b1302e0af48a4d13`](https://github.com/hpdss-group/FTCCL/commit/8ab0d165358acd25efb57668b1302e0af48a4d13)
+
+Upstream license: [BSD-3-Clause](LICENSE)
+
+Modified by Hygon Information Technology Co., Ltd. Changes cover HCU middleware entry points, experiments and RCCL diagnostics. See [component notices](THIRD_PARTY_NOTICES.md).
+
+This branch includes [dynamic checkpointing](ftccl_midware_hcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_hcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_hcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
 
 Large-scale distributed training runs for days on thousands of accelerators,
 and a single rank failure can abort the whole job. FTCCL lets a training job
@@ -56,10 +64,10 @@ checkpoint, bypass, and migration use the common validation workflow below.
 ```text
 FTCCL/
 ├── custom-rccl-dtk-26.04/      RCCL backend with FTCCL extensions
-├── ftccl_midware_dcu/
+├── ftccl_midware_hcu/
 │   ├── src/                      HIP/RCCL native interposer
 │   ├── python/
-│   │   ├── dcu_megatron/         HCU Megatron compatibility layer
+│   │   ├── hcu_megatron/         HCU Megatron compatibility layer
 │   │   └── ftccl_megatron_patch/  Recovery and CAR runtime
 │   ├── scripts/                  Build, launch, recovery, and validation entries
 │   ├── tests/                    Runtime, protocol, and launcher tests
@@ -73,13 +81,13 @@ FTCCL/
 ```
 
 The HCU implementation consists of `custom-rccl-dtk-26.04/` and
-`ftccl_midware_dcu/`. Megatron-LM is an external dependency and is not vendored
+`ftccl_midware_hcu/`. Megatron-LM is an external dependency and is not vendored
 in this repository. Generated `build/`, `runs/`, and result directories are
 ignored by Git.
 
 ## Requirements
 
-Use a HCU software stack whose driver, DTK/HIP compiler, PyTorch, RCCL, and MPI
+Use an HCU software stack whose driver, DTK/HIP compiler, PyTorch, RCCL, and MPI
 installations are mutually compatible. The reference environment is:
 
 | Component | Reference configuration |
@@ -150,6 +158,7 @@ CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
+  -DFTCCL_HCU=ON \
   -DGPU_TARGETS="$GPU_TARGETS"
 
 cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
@@ -159,20 +168,20 @@ Build the HCU middleware against that backend:
 
 ```bash
 CXX="$(command -v hipcc)" cmake \
-  -S ftccl_midware_dcu \
-  -B ftccl_midware_dcu/build \
+  -S ftccl_midware_hcu \
+  -B ftccl_midware_hcu/build \
   -DRCCL_ROOT="$FTCCL_ROOT/custom-rccl-dtk-26.04/build" \
   -DHIP_PATH="$HIP_PATH" \
   -DROCM_PATH="$ROCM_PATH"
 
-cmake --build ftccl_midware_dcu/build -j "$(nproc)"
+cmake --build ftccl_midware_hcu/build -j "$(nproc)"
 ```
 
 The required runtime libraries are:
 
 ```text
 custom-rccl-dtk-26.04/build/librccl.so
-ftccl_midware_dcu/build/libftccl_midware.so
+ftccl_midware_hcu/build/libftccl_midware.so
 ```
 
 ### 4. Load the FTCCL environment
@@ -182,14 +191,14 @@ ftccl_midware_dcu/build/libftccl_midware.so
 settings. Every path can be overridden before sourcing it.
 
 ```bash
-export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+export MEGATRON_HOME=/absolute/path/to/megatron
 source env.sh
 
 test -r "$FTCCL_RCCL_HOME/librccl.so"
 test -r "$FTCCL_MIDWARE_LIBRARY"
 ```
 
-The Python compatibility packages under `ftccl_midware_dcu/python/` are loaded
+The Python compatibility packages under `ftccl_midware_hcu/python/` are loaded
 through `PYTHONPATH`; they do not require a separate native build.
 
 ## Integrating FTCCL into an existing training job
@@ -199,10 +208,10 @@ model arguments, and Megatron command. Add FTCCL at the worker boundary:
 
 ```bash
 export FTCCL_ROOT=/absolute/path/to/FTCCL
-export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+export MEGATRON_HOME=/absolute/path/to/megatron
 source "$FTCCL_ROOT/env.sh"
 export FTCCL_ENABLE=1
-source "$FTCCL_ROOT/ftccl_midware_dcu/scripts/megatron_env.sh"
+source "$FTCCL_ROOT/ftccl_midware_hcu/scripts/megatron_env.sh"
 
 exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
 ```
@@ -221,7 +230,7 @@ export FTCCL_BYPASS_DIR=/shared/path/to/this-job/ftccl-control
 ## Recovery validation
 
 Checkpoint, bypass, and migration validation entries are kept together under
-`ftccl_midware_dcu/scripts/`:
+`ftccl_midware_hcu/scripts/`:
 
 | Recovery path | Demo | End-to-end validation |
 | --- | --- | --- |
@@ -239,7 +248,7 @@ Run validation from the repository root with an external Megatron checkout and
 a unique output directory:
 
 ```bash
-export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+export MEGATRON_HOME=/absolute/path/to/megatron
 source env.sh
 export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 export FTCCL_TRANSFORMER_IMPL=local
@@ -270,17 +279,17 @@ size; `--inner 1` selects DP and larger values select HSDP for topology `1111`.
 
 ```bash
 # Uninterrupted control
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode no-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # Bypass recovery
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # Framework checkpoint recovery
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy checkpoint
 ```
@@ -305,7 +314,7 @@ export FTCCL_MIGRATION_SPARE_DEVICE=0
 export FTCCL_HSDP_INSTANCES=2
 export FTCCL_MIGRATION_TRAIN_ITERS=12
 
-bash ftccl_midware_dcu/scripts/run_megatron_migration_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_migration_e2e.sh \
   --failure-rank 3 --snapshot-iteration 3
 ```
 
@@ -325,10 +334,10 @@ spare. With explicit placement, `FTCCL_HOSTFILE` and
 The same allocation can be reused for direct validation:
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy bypass --failure-events 1 --failure-replica random
 
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate --failure-rank 3
 ```
 
@@ -352,7 +361,7 @@ CAR is an optional middleware policy that selects checkpoint restart, bypass,
 or migration using measurements from the target workload:
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate \
   --car-profile /path/to/measured-car-profile.json
 ```
@@ -362,7 +371,7 @@ updated measurements in `car.profile.json`.
 
 ### Extensible recovery strategies
 
-Strategies live in `ftccl_midware_dcu/python/ftccl_megatron_patch/recovery_strategies/`,
+Strategies live in `ftccl_midware_hcu/python/ftccl_megatron_patch/recovery_strategies/`,
 with separate modules for checkpoint, bypass, and migration. Each implements
 `is_feasible(context)`, `estimate_cost(context)`, and `build_plan(context)`,
 returning `Feasibility`, `CostEstimate`, and `RecoveryPlan` respectively.
@@ -384,26 +393,26 @@ adapter support.
 Run collective-only checks independently of Megatron:
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_smoke.sh \
+bash ftccl_midware_hcu/scripts/run_smoke.sh \
   --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
+  --build-dir "$FTCCL_ROOT/ftccl_midware_hcu/build" \
   --sync-dir "$FTCCL_RUN_ROOT/dp-smoke"
 
-bash ftccl_midware_dcu/scripts/run_hsdp_smoke.sh \
+bash ftccl_midware_hcu/scripts/run_hsdp_smoke.sh \
   --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
+  --build-dir "$FTCCL_ROOT/ftccl_midware_hcu/build" \
   --sync-dir "$FTCCL_RUN_ROOT/hsdp-smoke" \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
-The acceptance markers are `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` and
+The acceptance markers are `FTCCL_MIDDLEWARE_HCU_SMOKE_PASS` and
 `FTCCL_HSDP_SMOKE_SUITE_PASS`.
 
-Repository regression tests are under `ftccl_midware_dcu/tests/`:
+Repository regression tests are under `ftccl_midware_hcu/tests/`:
 
 ```bash
 source env.sh
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_hcu/tests
 ```
 
 ## Reproducing paper experiments
@@ -425,16 +434,20 @@ and migration entrypoints. Paper-scale experiments replace the small validation
 model settings with the reported model configuration while retaining the same
 launchers and acceptance evidence.
 
-## Reading HCU link measurements
+## HCU builds and compatibility
 
-FTCCL uses the RCCL backend bundled with upstream FTCCL. Keep RCCL configuration
-values such as `NCCL_P2P_LEVEL=XGMI` unchanged. For a measurement taken on HCU,
-the following command displays the link column of a saved `rccl_prim_test`
-stderr report as `HSL`. It leaves the original log intact. The VEGA20 descriptions
-in `topo_expl` refer to simulated models and retain their original labels.
+The RCCL build above enables HCU diagnostics. Omit `-DFTCCL_HCU=ON` on other platforms.
+For the RCCL installer, standalone tools and plugins, run `export FTCCL_HCU=ON` before building.
+The installer accepts `--gpu_targets` and the original option. HSL is a display label only.
+Keep existing RCCL topology files and configuration values.
+
+- Use `ftccl_midware_hcu/` and `hcu_megatron`. On a fresh Linux checkout, the optional local links below support older launchers. Keep existing directories intact.
+- Use `FTCCL_HCU_VISIBLE_DEVICES_ORDER`, `FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` and `FTCCL_TEST_HCU`. The previous variable names remain fallbacks. Set `FTCCL_LEGACY_MARKERS=1` for older smoke-test parsers.
+- Match Slurm resource names to your cluster. Set `FT_GRES_TYPE` to the resource and model prefix for warm standby and dynamic checkpoint stage 7. For CM32, include the count in `FT_GRES`.
 
 ```bash
-sed -E 's/^([[:space:]]*[0-9]+[[:space:]]+[0-9]+->[0-9]+[[:space:]]+[0-9]+[[:space:]]+)XGMI([[:space:]])/\1HSL \2/' rccl_prim_test.log
+ln -sT ftccl_midware_hcu ftccl_midware_dcu
+ln -sT hcu_megatron ftccl_midware_hcu/python/dcu_megatron
 ```
 
 ## License

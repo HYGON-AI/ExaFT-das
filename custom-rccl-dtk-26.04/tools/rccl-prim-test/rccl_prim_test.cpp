@@ -361,7 +361,13 @@ bool cmdOptionExists(char** begin, char** end, const std::string& option) {
 }
 
 
-static const char* link_type_name[] = {"HT", "QPI", "PCIE", "IB", "XGMI"};
+static const char* link_type_name[] = {"HT", "QPI", "PCIE", "IB",
+#ifdef FTCCL_HCU
+  "HSL"
+#else
+  "XGMI"
+#endif
+};
 
 
 int main(int argc,char* argv[])

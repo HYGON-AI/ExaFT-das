@@ -31,7 +31,7 @@ ftccl_lib/build*
 ftccl_midware/build*
 
 custom-rccl-dtk-26.04/build*
-ftccl_midware_dcu/build*
+ftccl_midware_hcu/build*
 
 # External dependency and generated experiment artifacts
 /Megatron-LM/
@@ -42,3 +42,7 @@ ftccl_midware_dcu/build*
 /ftccl_lib/exp/survivor_collective_ring/runs/
 __pycache__/
 *.py[cod]
+
+# Optional local links for pre-migration launchers
+/ftccl_midware_dcu
+/ftccl_midware_hcu/python/dcu_megatron

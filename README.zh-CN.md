@@ -2,9 +2,11 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-本分支基于 [计算所 FTCCL 的 practice 分支](https://github.com/hpdss-group/FTCCL/tree/8ab0d165358acd25efb57668b1302e0af48a4d13)，由海光整理 HCU 平台说明和诊断日志。详见[组件与版权说明](THIRD_PARTY_NOTICES.md)。
+上游仓库为 [hpdss-group/FTCCL](https://github.com/hpdss-group/FTCCL)，基线分支为 `practice`，固定提交为 `8ab0d165358acd25efb57668b1302e0af48a4d13`。上游许可证为 [BSD-3-Clause](LICENSE)。
 
-本分支还包含[动态检查点](ftccl_midware_dcu/experiments/dynamic_checkpoint/)、[热备](ftccl_midware_dcu/experiments/warm_standby/)和 [32 节点 Cluster Manager 实验](ftccl_midware_dcu/experiments/cm32/README.md)。CM32 的 Bridge、Core 版本和外部依赖请以实验说明为准。
+Modified by Hygon Information Technology Co., Ltd. 海光修改包括 HCU 中间件入口、实验脚本和 RCCL 诊断信息。详见[组件与版权说明](THIRD_PARTY_NOTICES.md)。
+
+本分支还包含[动态检查点](ftccl_midware_hcu/experiments/dynamic_checkpoint/)、[热备](ftccl_midware_hcu/experiments/warm_standby/)和 [32 节点 Cluster Manager 实验](ftccl_midware_hcu/experiments/cm32/README.md)。CM32 的 Bridge、Core 版本和外部依赖请以实验说明为准。
 
 大规模分布式训练要在数千张加速卡上连续运行数天，单个 rank 故障就可能让整个
 作业前功尽弃。FTCCL 让训练作业在 rank 故障后恢复继续、而不是整单丢失：根据
@@ -46,10 +48,10 @@ DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass �
 ```text
 FTCCL/
 ├── custom-rccl-dtk-26.04/      带 FTCCL 扩展的 RCCL 后端
-├── ftccl_midware_dcu/
+├── ftccl_midware_hcu/
 │   ├── src/                      HIP/RCCL 原生拦截层
 │   ├── python/
-│   │   ├── dcu_megatron/         HCU Megatron 兼容层
+│   │   ├── hcu_megatron/         HCU Megatron 兼容层
 │   │   └── ftccl_megatron_patch/  恢复与 CAR 运行时
 │   ├── scripts/                  编译、启动、恢复与验证入口
 │   ├── tests/                    运行时、协议和启动器测试
@@ -62,7 +64,7 @@ FTCCL/
 └── README.zh-CN.md
 ```
 
-HCU 实现由 `custom-rccl-dtk-26.04/` 和 `ftccl_midware_dcu/` 组成。
+HCU 实现由 `custom-rccl-dtk-26.04/` 和 `ftccl_midware_hcu/` 组成。
 Megatron-LM 是外部依赖，不包含在本仓库中。Git 会忽略生成的 `build/`、
 `runs/` 和结果目录。
 
@@ -137,6 +139,7 @@ CXX="$(command -v hipcc)" CC="$(command -v hipcc)" cmake \
   -B custom-rccl-dtk-26.04/build \
   -DROCM_PATH="$ROCM_PATH" \
   -DCMAKE_PREFIX_PATH="$ROCM_PATH" \
+  -DFTCCL_HCU=ON \
   -DGPU_TARGETS="$GPU_TARGETS"
 
 cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
@@ -146,20 +149,20 @@ cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
 
 ```bash
 CXX="$(command -v hipcc)" cmake \
-  -S ftccl_midware_dcu \
-  -B ftccl_midware_dcu/build \
+  -S ftccl_midware_hcu \
+  -B ftccl_midware_hcu/build \
   -DRCCL_ROOT="$FTCCL_ROOT/custom-rccl-dtk-26.04/build" \
   -DHIP_PATH="$HIP_PATH" \
   -DROCM_PATH="$ROCM_PATH"
 
-cmake --build ftccl_midware_dcu/build -j "$(nproc)"
+cmake --build ftccl_midware_hcu/build -j "$(nproc)"
 ```
 
 运行所需的动态库为：
 
 ```text
 custom-rccl-dtk-26.04/build/librccl.so
-ftccl_midware_dcu/build/libftccl_midware.so
+ftccl_midware_hcu/build/libftccl_midware.so
 ```
 
 ### 4. 加载 FTCCL 环境
@@ -168,14 +171,14 @@ ftccl_midware_dcu/build/libftccl_midware.so
 动态库以及集合通信参数设置仓库内默认值。所有路径都可在加载前覆盖。
 
 ```bash
-export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+export MEGATRON_HOME=/absolute/path/to/megatron
 source env.sh
 
 test -r "$FTCCL_RCCL_HOME/librccl.so"
 test -r "$FTCCL_MIDWARE_LIBRARY"
 ```
 
-`ftccl_midware_dcu/python/` 下的 Python 兼容包通过 `PYTHONPATH` 加载，
+`ftccl_midware_hcu/python/` 下的 Python 兼容包通过 `PYTHONPATH` 加载，
 不需要单独编译原生扩展。
 
 ## 接入现有训练任务
@@ -185,10 +188,10 @@ test -r "$FTCCL_MIDWARE_LIBRARY"
 
 ```bash
 export FTCCL_ROOT=/absolute/path/to/FTCCL
-export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+export MEGATRON_HOME=/absolute/path/to/megatron
 source "$FTCCL_ROOT/env.sh"
 export FTCCL_ENABLE=1
-source "$FTCCL_ROOT/ftccl_midware_dcu/scripts/megatron_env.sh"
+source "$FTCCL_ROOT/ftccl_midware_hcu/scripts/megatron_env.sh"
 
 exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
 ```
@@ -206,7 +209,7 @@ export FTCCL_BYPASS_DIR=/shared/path/to/this-job/ftccl-control
 ## 恢复验证
 
 Checkpoint、bypass 和 migration 的验证入口集中在
-`ftccl_midware_dcu/scripts/` 下：
+`ftccl_midware_hcu/scripts/` 下：
 
 | 恢复路径 | Demo | 端到端验证 |
 | --- | --- | --- |
@@ -222,7 +225,7 @@ Checkpoint、bypass 和 migration 的验证入口集中在
 在仓库根目录下执行验证，指定外部 Megatron 路径和唯一输出目录：
 
 ```bash
-export MEGATRON_HOME=/absolute/path/to/dcu-megatron
+export MEGATRON_HOME=/absolute/path/to/megatron
 source env.sh
 export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
 export FTCCL_TRANSFORMER_IMPL=local
@@ -251,17 +254,17 @@ hostfile 中每个非注释行使用 OpenMPI 格式 `host slots=N`。使用 Slur
 
 ```bash
 # 无故障对照
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode no-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # Bypass 恢复
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # 框架 Checkpoint 恢复
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy checkpoint
 ```
@@ -282,7 +285,7 @@ export FTCCL_MIGRATION_SPARE_DEVICE=0
 export FTCCL_HSDP_INSTANCES=2
 export FTCCL_MIGRATION_TRAIN_ITERS=12
 
-bash ftccl_midware_dcu/scripts/run_megatron_migration_e2e.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_migration_e2e.sh \
   --failure-rank 3 --snapshot-iteration 3
 ```
 
@@ -300,10 +303,10 @@ FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
 同一 allocation 可直接复用于不同恢复路径：
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy bypass --failure-events 1 --failure-replica random
 
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate --failure-rank 3
 ```
 
@@ -326,7 +329,7 @@ CAR 是可选的 middleware 策略，根据目标工作负载的实测数据，�
 bypass 和 migration 之间选择：
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate \
   --car-profile /path/to/measured-car-profile.json
 ```
@@ -335,7 +338,7 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
 
 ### 可扩展恢复策略
 
-策略位于 `ftccl_midware_dcu/python/ftccl_megatron_patch/recovery_strategies/`，
+策略位于 `ftccl_midware_hcu/python/ftccl_megatron_patch/recovery_strategies/`，
 checkpoint、bypass 和 migration 分别使用独立模块。每种策略实现
 `is_feasible(context)`、`estimate_cost(context)` 和 `build_plan(context)`，
 分别返回 `Feasibility`、`CostEstimate` 和 `RecoveryPlan`。
@@ -353,26 +356,26 @@ ERC 根据计划中的参与者、重启/替代进程操作、拓扑及状态来
 不依赖 Megatron 运行集合通信检查：
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_smoke.sh \
+bash ftccl_midware_hcu/scripts/run_smoke.sh \
   --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
+  --build-dir "$FTCCL_ROOT/ftccl_midware_hcu/build" \
   --sync-dir "$FTCCL_RUN_ROOT/dp-smoke"
 
-bash ftccl_midware_dcu/scripts/run_hsdp_smoke.sh \
+bash ftccl_midware_hcu/scripts/run_hsdp_smoke.sh \
   --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
+  --build-dir "$FTCCL_ROOT/ftccl_midware_hcu/build" \
   --sync-dir "$FTCCL_RUN_ROOT/hsdp-smoke" \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
-对应成功标记为 `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` 和
+对应成功标记为 `FTCCL_MIDDLEWARE_HCU_SMOKE_PASS` 和
 `FTCCL_HSDP_SMOKE_SUITE_PASS`。
 
-仓库回归测试位于 `ftccl_midware_dcu/tests/`：
+仓库回归测试位于 `ftccl_midware_hcu/tests/`：
 
 ```bash
 source env.sh
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_hcu/tests
 ```
 
 ## 复现论文实验
@@ -392,15 +395,19 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 “恢复验证”一节提供 checkpoint、bypass 和 migration 的统一入口。论文规模实验
 使用论文报告的模型配置替换小型验证参数，保留相同的启动器和验收证据。
 
-## 查看 HCU 链路测试结果
+## HCU 构建与兼容性
 
-FTCCL 沿用上游仓库中的 RCCL 后端。请保留原有 RCCL 配置值，例如
-`NCCL_P2P_LEVEL=XGMI`。如果在 HCU 上运行了 `rccl_prim_test` 并将标准错误输出保存为
-`rccl_prim_test.log`，可用以下命令将实测结果的链路列显示为 `HSL`。原始日志不变。
-`topo_expl` 中的 VEGA20 描述对应模拟拓扑，保留模型原名。
+上面的 RCCL 构建命令开启 HCU 诊断信息。其他平台应省略 `-DFTCCL_HCU=ON`。
+使用 RCCL 的安装脚本、独立工具或插件时，在构建前设置 `export FTCCL_HCU=ON`。
+安装脚本支持 `--gpu_targets` 和原选项。HSL 仅用于显示，原有 RCCL 拓扑和环境变量的取值保持不变。
+
+- 新入口为 `ftccl_midware_hcu/` 和 `hcu_megatron`。在新的 Linux 检出目录中，可按下方步骤为旧启动器添加本地兼容链接。不要覆盖已有目录。
+- 设备顺序、融合内核开关和测试开关优先使用 `FTCCL_HCU_VISIBLE_DEVICES_ORDER`、`FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` 和 `FTCCL_TEST_HCU`，同时兼容旧变量。旧的冒烟测试解析器可设置 `FTCCL_LEGACY_MARKERS=1`。
+- Slurm 资源名以集群实际配置为准。热备和动态检查点第七阶段通过 `FT_GRES_TYPE` 设置资源类型及型号前缀，CM32 使用含数量的 `FT_GRES`。
 
 ```bash
-sed -E 's/^([[:space:]]*[0-9]+[[:space:]]+[0-9]+->[0-9]+[[:space:]]+[0-9]+[[:space:]]+)XGMI([[:space:]])/\1HSL \2/' rccl_prim_test.log
+ln -sT ftccl_midware_hcu ftccl_midware_dcu
+ln -sT hcu_megatron ftccl_midware_hcu/python/dcu_megatron
 ```
 
 ## License

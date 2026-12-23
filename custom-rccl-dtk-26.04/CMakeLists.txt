@@ -18,6 +18,11 @@ project(rccl LANGUAGES C CXX)
 
 # Build options
 #==================================================================================================
+option(FTCCL_HCU "Use HCU diagnostics without changing driver interfaces" OFF)
+if(FTCCL_HCU)
+  add_definitions(-DFTCCL_HCU)
+  set(CMAKE_VERBOSE_MAKEFILE OFF)
+endif()
 option(BUILD_ADDRESS_SANITIZER                 "Enable address sanitizer"                      OFF)
 option(BUILD_BFD                               "Enable custom backtrace (if bfd.h exists)"     OFF)
 option(BUILD_FILE_REORG_BACKWARD_COMPATIBILITY "File/folder reorg with backward compatibility" ON)
@@ -107,7 +112,11 @@ else()
 endif()
 
 if("${CMAKE_CXX_COMPILER}" MATCHES ".*amdclang\\+\\+")
-  message(STATUS "Compiling with amdclang++")
+  if(FTCCL_HCU)
+    message(STATUS "Compiling with HCU Clang")
+  else()
+    message(STATUS "Compiling with amdclang++")
+  endif()
   set(COMPILER_EXE_NAME amdclang++)
   set(COMPILER_GREP_STRING "AMD clang version")
   set(COMPILER_AWK_CMD "awk -F\" \" '{ printf $4}'")
@@ -122,7 +131,11 @@ elseif("${CMAKE_CXX_COMPILER}" MATCHES ".*hipcc$")
   set(COMPILER_GREP_STRING "HIP version")
   set(COMPILER_AWK_CMD "awk -F\" \" '{ printf $3}' | awk -F\"-\" '{ printf $1}'")
 else()
-  message(FATAL_ERROR "RCCL can be built only with hipcc or amdclang++")
+  if(FTCCL_HCU)
+    message(FATAL_ERROR "RCCL requires hipcc or a supported Clang compiler")
+  else()
+    message(FATAL_ERROR "RCCL can be built only with hipcc or amdclang++")
+  endif()
 endif()
 
 # Set CMAKE flags
@@ -149,16 +162,24 @@ find_package(hip REQUIRED)
 message(STATUS "HIP compiler:     ${HIP_COMPILER}")
 message(STATUS "HIP runtime:      ${HIP_RUNTIME}")
 if(NOT "${HIP_COMPILER}" MATCHES "clang")
-  message(FATAL_ERROR "RCCL requires clang-based compiler (amdclang++ or hipcc)")
+  if(FTCCL_HCU)
+    message(FATAL_ERROR "RCCL requires a HIP-capable Clang compiler")
+  else()
+    message(FATAL_ERROR "RCCL requires clang-based compiler (amdclang++ or hipcc)")
+  endif()
 endif()
 
 ## Check for compiler version
 find_program(compiler_executable ${COMPILER_EXE_NAME})
-message(STATUS "${COMPILER_EXE_NAME} executable: ${compiler_executable}")
+if(NOT FTCCL_HCU)
+  message(STATUS "${COMPILER_EXE_NAME} executable: ${compiler_executable}")
+endif()
 execute_process(
   COMMAND         bash "-c" "${compiler_executable} --version | grep \"${COMPILER_GREP_STRING}\" | ${COMPILER_AWK_CMD}"
   OUTPUT_VARIABLE compiler_version_string)
-message(STATUS "${COMPILER_EXE_NAME} version:    ${compiler_version_string}")
+if(NOT FTCCL_HCU)
+  message(STATUS "${COMPILER_EXE_NAME} version:    ${compiler_version_string}")
+endif()
 
 ## Check for HIP version
 find_program(hipconfig_executable hipconfig)
@@ -166,7 +187,9 @@ message(STATUS "hipconfig executable: ${hipconfig_executable}")
 execute_process(
   COMMAND         bash "-c" "${hipconfig_executable} -v | awk -F\"-\" '{ printf $1 }'"
   OUTPUT_VARIABLE hip_version_string)
-message(STATUS "${COMPILER_EXE_NAME} HIP version:    ${hip_version_string}")
+if(NOT FTCCL_HCU)
+  message(STATUS "${COMPILER_EXE_NAME} HIP version:    ${hip_version_string}")
+endif()
 
 # Determine version from {ROCM_PATH}/include/rocm_version.h
 if(EXISTS "$ENV{ROCM_PATH}/include/rocm_version.h")

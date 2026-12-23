@@ -8,6 +8,10 @@ HIP_HOME:=/opt/rocm
 INC:= -I$(RCCL_HOME)/include/  -I$(HIP_HOME)/include/ -D__HIP_PLATFORM_AMD__ -Inccl
 PLUGIN_SO:=libnccl-tuner.so
 
+ifeq ($(FTCCL_HCU),ON)
+.SILENT:
+endif
+
 default: $(PLUGIN_SO)
 
 $(PLUGIN_SO): plugin.c

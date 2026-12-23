@@ -649,7 +649,11 @@ ncclResult_t ncclIbGdrSupport() {
     while (memory_peers_paths[i]) {
       if (access(memory_peers_paths[i], F_OK) == 0) {
         moduleLoaded = 1;
+#ifdef FTCCL_HCU
+        INFO(NCCL_INIT, "Peer-memory module detected");
+#else
         INFO(NCCL_INIT,"Found %s", memory_peers_paths[i]);
+#endif
         break;
       } else {
         moduleLoaded = 0;

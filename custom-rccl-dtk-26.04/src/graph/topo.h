@@ -89,6 +89,14 @@ extern const char* topoLinkTypeStr[];
 #define PATH_DIS 9
 extern const char* topoPathTypeStr[];
 
+// Display only. Configuration, XML and model serialization use the original names.
+static inline const char* topoDisplayName(const char* name) {
+#ifdef FTCCL_HCU
+  if (strcmp(name, "XGMI") == 0) return "HSL";
+#endif
+  return name;
+}
+
 struct ncclTopoNode;
 struct ncclTopoLink {
   int type;

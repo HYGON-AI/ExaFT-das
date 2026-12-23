@@ -1,9 +1,14 @@
 # Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 # SPDX-License-Identifier: BSD-3-Clause
 # CM32 hashes source bytes and applies unified diffs on Linux.
-/ftccl_midware_dcu/**/*.py text eol=lf
-/ftccl_midware_dcu/**/*.patch text eol=lf
-/ftccl_midware_dcu/**/*.sh text eol=lf
+/ftccl_midware_hcu/**/*.py text eol=lf
+/ftccl_midware_hcu/**/*.patch text eol=lf
+/ftccl_midware_hcu/**/*.sh text eol=lf
 /ftccl_midware/**/*.sh text eol=lf
 /datatest/*.sh text eol=lf
 /env.sh text eol=lf
+/custom-rccl-dtk-26.04/docs/.gitignore text eol=lf
+/custom-rccl-dtk-26.04/docs/install/building-installing.rst text eol=lf
+/custom-rccl-dtk-26.04/docs/install/installation.rst text eol=lf
+/custom-rccl-dtk-26.04/docs/license.rst text eol=lf
+/custom-rccl-dtk-26.04/tools/built-in-topo/topo_mapping_default.xml text eol=lf

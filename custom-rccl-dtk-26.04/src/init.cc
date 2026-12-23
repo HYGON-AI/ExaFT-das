@@ -1113,7 +1113,7 @@ ncclResult_t getLocalHsaAgent(struct ncclComm* comm)
   }
 }
 
-/* 获取本节点DCU的互联方式 */
+/* 获取本节点HCU的互联方式 */
 ncclResult_t getHwLinkTopo(struct ncclComm* comm)
 {
   uint32_t deviceCnt = 0;

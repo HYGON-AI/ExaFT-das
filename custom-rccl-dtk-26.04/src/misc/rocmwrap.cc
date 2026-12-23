@@ -5,6 +5,7 @@
  * See LICENSE.txt for license information
  ************************************************************************/
 
+#include <string.h>
 #include "nccl.h"
 #include "debug.h"
 #include "rocmwrap.h"
@@ -41,11 +42,23 @@ bool ncclCudaLaunchBlocking = false;
 static pthread_once_t initOnceControl = PTHREAD_ONCE_INIT;
 static ncclResult_t initResult;
 
+// Keep symbol lookup untouched. Loader errors can include the raw symbol name.
+#ifdef FTCCL_HCU
+static const char* hsaOperation(const char* name) {
+  const char* op = strstr(name, "hsa_amd_");
+  return op ? op + sizeof("hsa_amd_") - 1 : name;
+}
+#define HSA_LOOKUP_ERROR(symbol) do { (void)dlerror(); WARN("ROCr lookup failed: %s", hsaOperation(symbol)); } while (0)
+#else
+#define hsaOperation(name) (name)
+#define HSA_LOOKUP_ERROR(symbol) WARN("dlvsym failed on %s - %s ", symbol, dlerror())
+#endif
+
 #define LOAD_HSA_SYM(handle, symbol, funcptr) do {         \
   void** cast = (void**)&funcptr;                          \
   void* tmp = dlsym(handle, symbol);                       \
   if (tmp == NULL) {                                       \
-    WARN("dlvsym failed on %s - %s ", symbol, dlerror());  \
+    HSA_LOOKUP_ERROR(symbol);                              \
     goto error;                                            \
   }                                                        \
   *cast = tmp;                                             \
@@ -54,12 +67,12 @@ static ncclResult_t initResult;
 #define CALL_FUNC(func, ...)                               \
   do {                                                     \
     if (func == NULL) {                                    \
-        WARN("Fail to call null func " #func);             \
+        WARN("Fail to call null func %s", hsaOperation(#func));\
         return ncclInternalError;                          \
     }                                                      \
     hsa_status_t status = func(__VA_ARGS__);               \
     if (status != HSA_STATUS_SUCCESS) {                    \
-      WARN("Fail to call " #func " status %d", status);    \
+      WARN("Fail to call %s status %d", hsaOperation(#func), status);\
       return ncclInternalError;                            \
     }                                                      \
     return ncclSuccess;                                    \
@@ -135,7 +148,11 @@ static void initOnceFunc() {
   else {
     pfn_hsa_amd_portable_export_dmabuf = (PFN_hsa_amd_portable_export_dmabuf) dlsym(getHsaLib(), "hsa_amd_portable_export_dmabuf");
     if (pfn_hsa_amd_portable_export_dmabuf == NULL) {
+#ifdef FTCCL_HCU
+      WARN("ROCr DMA-BUF export is unavailable");
+#else
       WARN("Failed to load ROCr missing symbol hsa_amd_portable_export_dmabuf");
+#endif
       goto error;
     }
     else {

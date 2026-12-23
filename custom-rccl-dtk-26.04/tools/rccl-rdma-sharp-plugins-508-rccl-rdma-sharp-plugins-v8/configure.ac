@@ -69,7 +69,17 @@ AC_ARG_WITH([hip],
              LDFLAGS="-L/opt/rocm/lib $LDFLAGS"])
 
 AC_CHECK_HEADER(       [hip/hip_runtime.h], [], [AC_MSG_FAILURE([HIP runtime header files not found])])
-AC_CHECK_LIB([amdhip64], [hipMalloc],     [], [AC_MSG_FAILURE([HIP runtime libs not found])])
+AC_ARG_VAR([FTCCL_HCU], [Set to ON for HCU diagnostics])
+AS_IF([test "x$FTCCL_HCU" = xON], [
+  AC_MSG_CHECKING([for HIP runtime support])
+  LIBS="-lamdhip64 $LIBS"
+  AC_LINK_IFELSE([AC_LANG_CALL([], [hipMalloc])],
+    [AC_MSG_RESULT([yes])
+     AC_DEFINE([HAVE_LIBAMDHIP64], [1], [HIP runtime is available])],
+    [AC_MSG_FAILURE([HIP runtime libs not found])])
+], [
+  AC_CHECK_LIB([amdhip64], [hipMalloc],     [], [AC_MSG_FAILURE([HIP runtime libs not found])])
+])
 
 #check for verbs
 AC_ARG_WITH([verbs],
