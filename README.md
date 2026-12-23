@@ -1,45 +1,19 @@
-# FTCCL
+# <div align="center"><strong>FTCCL-das</strong></div>
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Upstream repository: [hpdss-group/FTCCL](https://github.com/hpdss-group/FTCCL)
+## Introduction
 
-Upstream branch: `practice`
+FTCCL-das adapts [FTCCL](https://github.com/hpdss-group/FTCCL) from the Institute of
+Computing Technology, Chinese Academy of Sciences, for distributed training on Hygon HCU.
+When a rank fails, a job can restart from a checkpoint, continue with fewer replicas,
+or restore the failed rank on a spare device.
 
-Upstream commit: [`8ab0d165358acd25efb57668b1302e0af48a4d13`](https://github.com/hpdss-group/FTCCL/commit/8ab0d165358acd25efb57668b1302e0af48a4d13)
+[CCL-D](https://github.com/hpdss-group/CCL-D) detects and locates communication faults.
+FTCCL handles recovery. This repository supports Megatron-LM jobs under Slurm or
+OpenMPI and includes both HCU/RCCL and CUDA/NCCL implementations.
 
-Upstream license: [BSD-3-Clause](LICENSE)
-
-Modified by Hygon Information Technology Co., Ltd. Changes cover HCU middleware entry points, experiments and RCCL diagnostics. See [component notices](THIRD_PARTY_NOTICES.md).
-
-This branch includes [dynamic checkpointing](ftccl_midware_hcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_hcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_hcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
-
-Large-scale distributed training runs for days on thousands of accelerators,
-and a single rank failure can abort the whole job. FTCCL lets a training job
-survive rank failures instead of losing the run: depending on the failure and
-the cost trade-off, it restarts from the latest framework checkpoint, continues
-with the failed replica removed, or restores the failed rank on a spare
-device. Recovery stays transparent to the training framework above it.
-
-FTCCL is the recovery counterpart of
-[CCL-D](https://github.com/hpdss-group/CCL-D), which detects and localises
-communication faults inside the communication library; together they cover
-fault detection and recovery for distributed training. FTCCL is developed for
-HCU/RCCL systems (a CUDA/NCCL implementation is included in this repository
-as well) and integrates with Megatron-LM jobs running under Slurm or OpenMPI.
-
-FTCCL is a fault-tolerant collective communication framework for distributed
-training on HCU/RCCL systems. Its recovery workflow provides three paths:
-
-- **Framework checkpoint** restarts the job from the latest complete Megatron
-  checkpoint and restores the saved training state.
-- **Bypass** removes the failed replica, rebuilds the surviving communication
-  and training groups, and continues with a smaller world size.
-- **Migration** restores the failed rank on a spare device while keeping the
-  world size and surviving worker processes unchanged.
-
-DP and HSDP share the same launch and recovery implementation. Framework
-checkpoint, bypass, and migration use the common validation workflow below.
+[Requirements](#requirements) · [Installation](#installation) · [Usage](#integrating-ftccl-into-an-existing-training-job) · [Recovery validation](#recovery-validation) · [Upstream Attribution](#upstream-attribution) · [Third-Party Notices](#third-party-notices)
 
 ## Features
 
@@ -58,6 +32,8 @@ checkpoint, bypass, and migration use the common validation workflow below.
   recovery implementation.
 - **HCU/RCCL native** — a modified RCCL backend plus a HIP/RCCL interposer
   middleware; a CUDA/NCCL implementation is included as well.
+
+This branch includes [dynamic checkpointing](ftccl_midware_hcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_hcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_hcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
 
 ## Repository structure
 
@@ -450,10 +426,30 @@ ln -sT ftccl_midware_hcu ftccl_midware_dcu
 ln -sT hcu_megatron ftccl_midware_hcu/python/dcu_megatron
 ```
 
+## Upstream Attribution
+
+This repository tracks a fixed upstream baseline.
+
+- **Upstream project**: FTCCL
+- **Upstream repository**: [https://github.com/hpdss-group/FTCCL.git](https://github.com/hpdss-group/FTCCL)
+- **Upstream branch**: [`practice`](https://github.com/hpdss-group/FTCCL/tree/practice)
+- **Upstream tag**: None (pinned by commit)
+- **Upstream commit**: [`8ab0d165358acd25efb57668b1302e0af48a4d13`](https://github.com/hpdss-group/FTCCL/commit/8ab0d165358acd25efb57668b1302e0af48a4d13)
+- **Upstream license**: [BSD-3-Clause](https://github.com/hpdss-group/FTCCL/blob/8ab0d165358acd25efb57668b1302e0af48a4d13/LICENSE)
+
+**Modified by Hygon Information Technology Co., Ltd.** Hygon changes cover HCU
+middleware entry points, training and recovery scripts, RCCL diagnostics and
+build configuration. The original FTCCL copyright notices and license terms
+are retained.
+
 ## License
 
-FTCCL is released under the [BSD 3-Clause License](LICENSE).
+FTCCL and Hygon's adaptations of FTCCL are licensed under [BSD-3-Clause](./LICENSE).
+Third-party components retain their own license terms.
 
-The retained RCCL/NCCL source components keep their upstream license files,
-including `custom-rccl-dtk-26.04/LICENSE.txt` and `ftccl_lib/LICENSE.txt`.
-The external Megatron checkout is governed by its upstream license.
+## Third-Party Notices
+
+This repository includes modified [RCCL](./custom-rccl-dtk-26.04/LICENSE.txt)
+and [NCCL](./ftccl_lib/LICENSE.txt) sources. Megatron-LM, Megatron Bridge and
+Cluster Manager are separate dependencies. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)
+for component sources, licenses and copyright notices.

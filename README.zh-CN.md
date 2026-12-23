@@ -1,34 +1,17 @@
-# FTCCL
+# <div align="center"><strong>FTCCL-das</strong></div>
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-上游仓库为 [hpdss-group/FTCCL](https://github.com/hpdss-group/FTCCL)，基线分支为 `practice`，固定提交为 `8ab0d165358acd25efb57668b1302e0af48a4d13`。上游许可证为 [BSD-3-Clause](LICENSE)。
+## 项目简介
 
-Modified by Hygon Information Technology Co., Ltd. 海光修改包括 HCU 中间件入口、实验脚本和 RCCL 诊断信息。详见[组件与版权说明](THIRD_PARTY_NOTICES.md)。
+FTCCL-das 基于中国科学院计算技术研究所的 [FTCCL](https://github.com/hpdss-group/FTCCL)，
+面向海光 HCU 平台提供分布式训练容错能力。训练进程发生故障时，作业可以从检查点重启、
+移除故障副本后继续训练，或在备用设备上恢复故障进程。
 
-本分支还包含[动态检查点](ftccl_midware_hcu/experiments/dynamic_checkpoint/)、[热备](ftccl_midware_hcu/experiments/warm_standby/)和 [32 节点 Cluster Manager 实验](ftccl_midware_hcu/experiments/cm32/README.md)。CM32 的 Bridge、Core 版本和外部依赖请以实验说明为准。
+[CCL-D](https://github.com/hpdss-group/CCL-D) 负责检测和定位通信故障，FTCCL 负责恢复训练。
+本仓库支持在 Slurm 或 OpenMPI 下运行 Megatron-LM，包含 HCU/RCCL 和 CUDA/NCCL 两套实现。
 
-大规模分布式训练要在数千张加速卡上连续运行数天，单个 rank 故障就可能让整个
-作业前功尽弃。FTCCL 让训练作业在 rank 故障后恢复继续、而不是整单丢失：根据
-故障情形与成本权衡，它可以从最近一次框架 checkpoint 重启、移除故障副本后
-继续，或在备用设备上恢复故障 rank。恢复过程对上层训练框架透明。
-
-FTCCL 与 [CCL-D](https://github.com/hpdss-group/CCL-D) 配套——CCL-D 在通信库
-内部完成故障检测与定位，FTCCL 负责故障后的恢复——两者共同覆盖分布式训练的
-故障检测与恢复。FTCCL 面向 HCU/RCCL 系统开发（仓库同时包含 CUDA/NCCL
-实现），可与 Slurm 或 OpenMPI 作业中的 Megatron-LM 训练集成。
-
-FTCCL 是面向 HCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
-
-- **框架 Checkpoint** 使用 Megatron 自身的 checkpoint 机制重启作业，并从最近一次完整
-  checkpoint 恢复训练状态。
-- **Bypass** 移除故障副本，重建存活通信组和训练组，并以缩小后的 world size
-  继续训练。
-- **Migration** 在备用设备上恢复故障 rank，保持 world size 不变，存活 worker
-  进程不重启。
-
-DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass 和 migration
-使用下文的统一验证流程。
+[环境要求](#环境要求) · [安装](#安装) · [接入现有训练任务](#接入现有训练任务) · [恢复验证](#恢复验证) · [上游信息](#上游信息) · [第三方声明](#第三方声明)
 
 ## 特性
 
@@ -42,6 +25,8 @@ DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass �
 - **DP 与 HSDP**——两种数据并行布局共用同一套启动与恢复实现。
 - **HCU/RCCL 原生**——带扩展的 RCCL 后端加 HIP/RCCL 拦截中间件；同时包含
   CUDA/NCCL 实现。
+
+本分支还包含[动态检查点](ftccl_midware_hcu/experiments/dynamic_checkpoint/)、[热备](ftccl_midware_hcu/experiments/warm_standby/)和 [32 节点 Cluster Manager 实验](ftccl_midware_hcu/experiments/cm32/README.md)。CM32 的 Bridge、Core 版本和外部依赖请以实验说明为准。
 
 ## 仓库结构
 
@@ -410,9 +395,26 @@ ln -sT ftccl_midware_hcu ftccl_midware_dcu
 ln -sT hcu_megatron ftccl_midware_hcu/python/dcu_megatron
 ```
 
+## 上游信息
+
+本仓库采用以下固定上游基线。
+
+- **上游项目**：FTCCL
+- **上游仓库**：[https://github.com/hpdss-group/FTCCL.git](https://github.com/hpdss-group/FTCCL)
+- **上游分支**：[`practice`](https://github.com/hpdss-group/FTCCL/tree/practice)
+- **上游标签**：无，按提交号固定版本
+- **上游提交**：[`8ab0d165358acd25efb57668b1302e0af48a4d13`](https://github.com/hpdss-group/FTCCL/commit/8ab0d165358acd25efb57668b1302e0af48a4d13)
+- **上游许可证**：[BSD-3-Clause](https://github.com/hpdss-group/FTCCL/blob/8ab0d165358acd25efb57668b1302e0af48a4d13/LICENSE)
+
+**Modified by Hygon Information Technology Co., Ltd.** 海光的修改包括 HCU 中间件入口、
+训练与恢复脚本、RCCL 诊断输出和构建配置。仓库保留上游版权声明与许可条款。
+
 ## License
 
-FTCCL 以 [BSD 3-Clause 许可证](LICENSE) 发布。
+FTCCL 及海光对 FTCCL 的修改采用 [BSD-3-Clause](./LICENSE) 许可证。第三方组件遵循各自的许可条款。
 
-仓库保留了 RCCL/NCCL 源码组件的上游许可证文件，包括
-`custom-rccl-dtk-26.04/LICENSE.txt` 和 `ftccl_lib/LICENSE.txt`。外部 Megatron 代码遵循其上游许可证。
+## 第三方声明
+
+仓库包含修改后的 [RCCL](./custom-rccl-dtk-26.04/LICENSE.txt) 和 [NCCL](./ftccl_lib/LICENSE.txt)
+源码。Megatron-LM、Megatron Bridge 和 Cluster Manager 需单独获取。
+组件来源、许可证和版权声明见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
