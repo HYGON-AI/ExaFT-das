@@ -88,8 +88,8 @@ HCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 ### 1. 获取 FTCCL 和 Megatron-LM
 
 ```bash
-git clone --branch codex/opensource https://github.com/tangwensheng/FTCCL.git
-cd FTCCL
+git clone https://github.com/HYGON-AI/FTCCL-das.git
+cd FTCCL-das
 export FTCCL_ROOT="$PWD"
 
 # 实际运行时请使用与目标平台匹配的 HCU Megatron 版本。

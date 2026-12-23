@@ -100,8 +100,8 @@ on every worker node.
 ### 1. Check out FTCCL and Megatron-LM
 
 ```bash
-git clone --branch codex/opensource https://github.com/tangwensheng/FTCCL.git
-cd FTCCL
+git clone https://github.com/HYGON-AI/FTCCL-das.git
+cd FTCCL-das
 export FTCCL_ROOT="$PWD"
 
 # Use the HCU-compatible Megatron port for the target platform.
