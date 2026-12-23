@@ -977,8 +977,16 @@ endif()
 rocm_install_targets(TARGETS rccl)
 rocm_install(FILES       ${PROJECT_BINARY_DIR}/include/rccl/rccl.h src/include/nccl_net.h
              DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/rccl)
-rocm_install(FILES       src/include/api_trace.h
-             DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/rccl/amd_detail)
+# Scope the install message policy to the ABI-specific header.
+function(ftccl_install_trace_header)
+  if(FTCCL_HCU)
+    set(CMAKE_INSTALL_MESSAGE NEVER)
+    install(CODE [[message(STATUS "Installing RCCL tracing header")]])
+  endif()
+  rocm_install(FILES src/include/api_trace.h
+               DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/rccl/amd_detail)
+endfunction()
+ftccl_install_trace_header()
 file(COPY tools/msccl-algorithms DESTINATION ${PROJECT_BINARY_DIR})
 file(COPY tools/msccl-unit-test-algorithms DESTINATION ${PROJECT_BINARY_DIR})
 ## Install Algorithm files under share folder

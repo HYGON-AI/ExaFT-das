@@ -402,7 +402,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_hcu/tests
 安装脚本支持 `--gpu_targets` 和原选项。HSL 仅用于显示，原有 RCCL 拓扑和环境变量的取值保持不变。
 
 - 新入口为 `ftccl_midware_hcu/` 和 `hcu_megatron`。在新的 Linux 检出目录中，可按下方步骤为旧启动器添加本地兼容链接。不要覆盖已有目录。
-- 设备顺序、融合内核开关和测试开关优先使用 `FTCCL_HCU_VISIBLE_DEVICES_ORDER`、`FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` 和 `FTCCL_TEST_HCU`，同时兼容旧变量。旧的冒烟测试解析器可设置 `FTCCL_LEGACY_MARKERS=1`。
+- 设备顺序、融合内核开关和测试开关优先使用 `FTCCL_HCU_VISIBLE_DEVICES_ORDER`、`FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` 和 `FTCCL_TEST_HCU`，同时兼容旧变量。冒烟测试统一输出上文列出的 HCU 标记，请同步更新旧解析器。
 - Slurm 资源名以集群实际配置为准。热备和动态检查点第七阶段通过 `FT_GRES_TYPE` 设置资源类型及型号前缀，CM32 使用含数量的 `FT_GRES`。
 
 ```bash

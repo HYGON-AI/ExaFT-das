@@ -16,6 +16,12 @@ endif()
 project(ftccl_midware_hcu LANGUAGES CXX)
 # Keep the actual HIP definitions out of routine Makefile progress output.
 set(CMAKE_VERBOSE_MAKEFILE OFF)
+# Even verbose builds should print the response file, not the HIP library path.
+if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+  set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_LIBRARIES ON)
+elseif(CMAKE_GENERATOR MATCHES "^Ninja")
+  set(CMAKE_NINJA_FORCE_RESPONSE_FILE ON)
+endif()
 find_package(MPI REQUIRED COMPONENTS CXX)
 
 set(CMAKE_CXX_STANDARD 17)

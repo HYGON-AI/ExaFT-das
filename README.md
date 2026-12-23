@@ -442,7 +442,7 @@ The installer accepts `--gpu_targets` and the original option. HSL is a display 
 Keep existing RCCL topology files and configuration values.
 
 - Use `ftccl_midware_hcu/` and `hcu_megatron`. On a fresh Linux checkout, the optional local links below support older launchers. Keep existing directories intact.
-- Use `FTCCL_HCU_VISIBLE_DEVICES_ORDER`, `FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` and `FTCCL_TEST_HCU`. The previous variable names remain fallbacks. Set `FTCCL_LEGACY_MARKERS=1` for older smoke-test parsers.
+- Use `FTCCL_HCU_VISIBLE_DEVICES_ORDER`, `FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` and `FTCCL_TEST_HCU`. The previous variable names remain fallbacks. Smoke-test parsers must accept the HCU markers listed above.
 - Match Slurm resource names to your cluster. Set `FT_GRES_TYPE` to the resource and model prefix for warm standby and dynamic checkpoint stage 7. For CM32, include the count in `FT_GRES`.
 
 ```bash
