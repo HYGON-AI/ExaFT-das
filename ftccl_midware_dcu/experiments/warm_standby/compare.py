@@ -106,7 +106,7 @@ def analyze(root, mode):
             activity = events(directory / "events.jsonl")
             audit = events(directory / "audit.jsonl")
             runtime = one(activity, "RUNTIME")
-            assert runtime["middleware"].endswith("/libftccl_midware.so")
+            assert Path(runtime["middleware"]).name in ("libexaft_midware.so", "libftccl_midware.so")
             assert all(entry["pid"] == runtime["pid"] for entry in audit)
             if kept:
                 original = one(before, "RUNTIME")

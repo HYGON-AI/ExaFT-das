@@ -7,7 +7,7 @@
 在已配置 Megatron Bridge 和 FTCCL 中间件的计算环境执行。下例沿用 Bridge 的原生模型、数据和 Checkpoint 参数。多节点采用已有的 torchrun rendezvous 参数，各节点使用同一个恢复目录和 Profiler 目录。
 
 ```bash
-export FTCCL_BRIDGE_MIDWARE_LIBRARY="/path/to/libftccl_midware.so"
+export FTCCL_BRIDGE_MIDWARE_LIBRARY="/path/to/libexaft_midware.so"
 export FTCCL_DYNAMIC_CONTROL_CONFIG="/path/to/stage5_control.json"
 export FTCCL_DYNAMIC_PROFILE_DIR="/shared/run/profile"
 export FTCCL_DYNAMIC_RECOVERY_DIR="/shared/run/recovery"

@@ -67,7 +67,7 @@ fi
 build_dir="${build_dir:-${midware_dir}/build}"
 sync_dir="${sync_dir:-${midware_dir}/runs/hsdp-smoke/sync}"
 bin="${build_dir}/ftccl_hsdp_allreduce_smoke"
-if [[ ! -x "${bin}" || ! -f "${build_dir}/libftccl_midware.so" ]]; then
+if [[ ! -x "${bin}" || ! -f "${build_dir}/libexaft_midware.so" ]]; then
   echo "missing HSDP smoke or middleware in ${build_dir}" >&2
   exit 1
 fi
@@ -224,7 +224,7 @@ mpirun \
   bash -lc '
     source "'"${env_file}"'"
     export LD_LIBRARY_PATH="'"${ftccl_home}"':'"${ftccl_home}"'/lib:'"${ftccl_home}"'/lib64:${LD_LIBRARY_PATH:-}"
-    export LD_PRELOAD="'"${build_dir}"'/libftccl_midware.so"
+    export LD_PRELOAD="'"${build_dir}"'/libexaft_midware.so"
     export NCCL_ALGO=Ring
     export NCCL_PROTO=SIMPLE
     export NCCL_CCLD_ENABLE="'"${NCCL_CCLD_ENABLE:-1}"'"

@@ -55,7 +55,7 @@ Cluster Manager 路径以 `cluster-manager/hcu-training-reliability/cluster_mana
 
 ## 验证入口
 
-在计算节点运行 `compute.sh` 前，将 `FTCCL_TEST_IMAGE` 设为训练镜像，`FTCCL_TEST_MIDDLEWARE` 设为编译好的 `libftccl_midware.so` 的绝对路径。首次运行时，将 `FTCCL_TEST_HF_CACHE` 指向含 `hub/` 的预填充缓存目录。
+在计算节点运行 `compute.sh` 前，将 `FTCCL_TEST_IMAGE` 设为训练镜像，`FTCCL_TEST_MIDDLEWARE` 设为编译好的 `libexaft_midware.so` 的绝对路径。首次运行时，将 `FTCCL_TEST_HF_CACHE` 指向含 `hub/` 的预填充缓存目录。
 
 ```bash
 python3 -B ftccl_midware_dcu/tests/test_dynamic_checkpoint_profiler.py

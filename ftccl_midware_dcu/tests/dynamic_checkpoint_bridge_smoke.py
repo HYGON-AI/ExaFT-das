@@ -14,6 +14,7 @@ import sys
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 STRATEGY_MODULE = "ftccl_megatron_patch.recovery_strategies.Dynamic_Checkpoint.strategy"
+MIDDLEWARE_NAMES = ("libexaft_midware.so", "libftccl_midware.so")
 
 
 def write_json(path, data):
@@ -73,7 +74,7 @@ def record_worker(entry, arguments):
     finally:
         libraries = sorted({
             line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines()
-            if any(part in line for part in ("librccl.so", "libamdhip64.so", "libgalaxyhip.so", "libftccl_midware.so"))
+            if any(part in line for part in ("librccl.so", "libamdhip64.so", "libgalaxyhip.so", *MIDDLEWARE_NAMES))
         })
         integration = sys.modules.get(STRATEGY_MODULE)
         write_json(Path(os.environ["FTCCL_BRIDGE_SMOKE_REPORT"]), {
@@ -162,9 +163,9 @@ def main(run_dir, native_entry, recipe):
     for integrated_case in (integrated, resumed):
         for dependency in ("bridge", "core", "nvrx", "pytorch", "rccl_version"):
             assert integrated_case[dependency] == native[dependency], (dependency, integrated_case[dependency])
-        assert [path for path in integrated_case["libraries"] if "libftccl_midware.so" not in path] == native["libraries"]
+        assert [path for path in integrated_case["libraries"] if Path(path).name not in MIDDLEWARE_NAMES] == native["libraries"]
         if os.environ.get("FTCCL_BRIDGE_MIDWARE_LIBRARY"):
-            assert any("libftccl_midware.so" in path for path in integrated_case["libraries"])
+            assert any(Path(path).name in MIDDLEWARE_NAMES for path in integrated_case["libraries"])
     write_json(run_dir / "result.json", {
         "status": "PASS", "native_saved_steps": [2, 4], "ftccl_saved_steps": [2, 4],
         "ftccl_resume_from": resumed["loads"][0], "ftccl_saved_after_resume": [6],

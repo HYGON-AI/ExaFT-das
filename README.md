@@ -1,22 +1,22 @@
-# FTCCL
+# ExaFT
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 Large-scale distributed training runs for days on thousands of accelerators,
-and a single rank failure can abort the whole job. FTCCL lets a training job
+and a single rank failure can abort the whole job. ExaFT lets a training job
 survive rank failures instead of losing the run: depending on the failure and
 the cost trade-off, it restarts from the latest framework checkpoint, continues
 with the failed replica removed, or restores the failed rank on a spare
 device. Recovery stays transparent to the training framework above it.
 
-FTCCL is the recovery counterpart of
+ExaFT is the recovery counterpart of
 [CCL-D](https://github.com/hpdss-group/CCL-D), which detects and localises
 communication faults inside the communication library; together they cover
-fault detection and recovery for distributed training. FTCCL is developed for
+fault detection and recovery for distributed training. ExaFT is developed for
 DCU/RCCL systems (a CUDA/NCCL implementation is included in this repository
 as well) and integrates with Megatron-LM jobs running under Slurm or OpenMPI.
 
-FTCCL is a fault-tolerant collective communication framework for distributed
+ExaFT is a fault-tolerant collective communication framework for distributed
 training on DCU/RCCL systems. Its recovery workflow provides three paths:
 
 - **Framework checkpoint** restarts the job from the latest complete Megatron
@@ -35,7 +35,7 @@ checkpoint, bypass, and migration use the common validation workflow below.
   with a smaller world size), and migration (restore the failed rank on a
   spare device), sharing one launch and validation workflow.
 - **Transparent integration** — the original scheduler allocation, device
-  binding, and Megatron command stay unchanged; FTCCL is enabled at the
+  binding, and Megatron command stay unchanged; ExaFT is enabled at the
   worker boundary through environment settings.
 - **Cost-aware adaptive recovery (CAR)** — an optional policy that selects
   among checkpoint, bypass, and migration using cost measurements from the
@@ -50,8 +50,8 @@ checkpoint, bypass, and migration use the common validation workflow below.
 ## Repository structure
 
 ```text
-FTCCL/
-├── custom-rccl-dtk-26.04/      RCCL backend with FTCCL extensions
+ExaFT/
+├── custom-rccl-dtk-26.04/      RCCL backend with ExaFT extensions
 ├── ftccl_midware_dcu/
 │   ├── src/                      HIP/RCCL native interposer
 │   ├── python/
@@ -63,7 +63,7 @@ FTCCL/
 ├── datatest/                    Measurement and result-summary scripts
 ├── ftccl_lib/                   CUDA/NCCL implementation
 ├── ftccl_midware/               CUDA/NCCL middleware
-├── env.sh                       DCU repository paths and FTCCL runtime defaults
+├── env.sh                       DCU repository paths and ExaFT runtime defaults
 ├── README.md
 └── README.zh-CN.md
 ```
@@ -88,16 +88,16 @@ installations are mutually compatible. The reference environment is:
 | Megatron | External DCU-compatible checkout based on Megatron Core 0.15.0 |
 
 Activate the platform-provided DCU/DTK, Python, MPI, and network environment
-before using FTCCL. Use the same absolute repository, library, and Python paths
+before using ExaFT. Use the same absolute repository, library, and Python paths
 on every worker node.
 
 ## Installation
 
-### 1. Check out FTCCL and Megatron-LM
+### 1. Check out ExaFT and Megatron-LM
 
 ```bash
-git clone https://github.com/hpdss-group/FTCCL.git
-cd FTCCL
+git clone https://github.com/hpdss-group/FTCCL.git ExaFT
+cd ExaFT
 export FTCCL_ROOT="$PWD"
 
 # Use the DCU-compatible Megatron port for the target platform.
@@ -168,10 +168,10 @@ The required runtime libraries are:
 
 ```text
 custom-rccl-dtk-26.04/build/librccl.so
-ftccl_midware_dcu/build/libftccl_midware.so
+ftccl_midware_dcu/build/libexaft_midware.so
 ```
 
-### 4. Load the FTCCL environment
+### 4. Load the ExaFT environment
 
 `env.sh` sets repository-local defaults for `FTCCL_ROOT`, `MEGATRON_HOME`,
 `FTCCL_RCCL_HOME`, the two runtime libraries, and the required collective
@@ -188,13 +188,13 @@ test -r "$FTCCL_MIDWARE_LIBRARY"
 The Python compatibility packages under `ftccl_midware_dcu/python/` are loaded
 through `PYTHONPATH`; they do not require a separate native build.
 
-## Integrating FTCCL into an existing training job
+## Integrating ExaFT into an existing training job
 
 Keep the original scheduler allocation, device binding, network configuration,
-model arguments, and Megatron command. Add FTCCL at the worker boundary:
+model arguments, and Megatron command. Add ExaFT at the worker boundary:
 
 ```bash
-export FTCCL_ROOT=/absolute/path/to/FTCCL
+export FTCCL_ROOT=/absolute/path/to/ExaFT
 export MEGATRON_HOME=/absolute/path/to/dcu-megatron
 source "$FTCCL_ROOT/env.sh"
 export FTCCL_ENABLE=1
@@ -204,7 +204,7 @@ exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
 ```
 
 Use the snippet in the worker script invoked by MPI or the scheduler. The
-helper exports the modified RCCL library, preloads the FTCCL middleware, adds
+helper exports the modified RCCL library, preloads the ExaFT middleware, adds
 the Python adapter, and enables the detector and recovery runtime. Set
 `FTCCL_ENABLE=0` for the matching run without the Python recovery adapter.
 
@@ -407,7 +407,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 Use matched model, topology, batch, optimizer, seed, allocation, and fault
 placement settings for every compared recovery method. Record:
 
-- the FTCCL and external Megatron commits;
+- the ExaFT and external Megatron commits;
 - DCU, DTK, PyTorch, RCCL, and MPI versions;
 - training and spare hostfiles, parallel topology, and model configuration;
 - the failure rank or replica and injection point;
@@ -423,7 +423,7 @@ launchers and acceptance evidence.
 
 ## License
 
-FTCCL is released under the [BSD 3-Clause License](LICENSE).
+ExaFT is released under the [BSD 3-Clause License](LICENSE).
 
 The retained RCCL/NCCL source components keep their upstream license files,
 including `custom-rccl-dtk-26.04/LICENSE.txt` and `ftccl_lib/LICENSE.txt`.

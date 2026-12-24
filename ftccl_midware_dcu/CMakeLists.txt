@@ -73,7 +73,7 @@ add_library(ftccl_midware SHARED
 ftccl_dcu_target(ftccl_midware)
 target_link_libraries(ftccl_midware PRIVATE dl pthread)
 set_target_properties(ftccl_midware PROPERTIES
-  OUTPUT_NAME "ftccl_midware"
+  OUTPUT_NAME "exaft_midware"
 )
 
 add_executable(ftccl_allreduce_smoke

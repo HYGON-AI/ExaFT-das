@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 from compare_precision import compare_fingerprints, exact, step_values
-from verify_case import checkpoint_fingerprint, checkpoint_inventory
+from verify_case import MIDDLEWARE_NAMES, checkpoint_fingerprint, checkpoint_inventory
 
 
 def items(path):
@@ -94,8 +94,8 @@ def verify(root, world, end):
         trace = events(root, generation, rank)
         first = trace[0]
         assert first["world"] == world and first["event"] == "started", first
-        assert "libftccl_midware.so" in (first["middleware"] or ""), first
-        assert any("libftccl_midware.so" in path for path in first["libraries"]), first
+        assert Path(first["middleware"] or "").name in MIDDLEWARE_NAMES, first
+        assert any(Path(path).name in MIDDLEWARE_NAMES for path in first["libraries"]), first
         assert trace[-1]["event"] == "finished", trace[-1]
         hosts.add(first["host"])
         submitted = [row for row in trace if row["event"] == "submitted"]

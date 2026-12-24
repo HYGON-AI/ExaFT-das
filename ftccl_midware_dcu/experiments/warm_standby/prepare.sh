@@ -33,14 +33,14 @@ docker run --rm --init --pull=never --network host --hostname "$host" --name "$c
     --mount type=bind,src=/opt/hyhal,dst=/opt/hyhal,readonly \
     --mount "type=bind,src=$WS_BRIDGE,dst=/workspace/bridge,readonly" \
     --mount "type=bind,src=$WS_CORE,dst=/workspace/bridge/3rdparty/Megatron-LM,readonly" \
-    --mount "type=bind,src=$WS_MIDDLEWARE,dst=/opt/ftccl/libftccl_midware.so,readonly" \
+    --mount "type=bind,src=$WS_MIDDLEWARE,dst=/opt/ftccl/libexaft_midware.so,readonly" \
     --mount "type=bind,src=$WS_MIDWARE,dst=/opt/ftccl/source,readonly" \
     --mount "type=bind,src=$run_dir,dst=$run_dir" --mount "type=bind,src=$WS_LEASES,dst=$WS_LEASES" \
     --mount "type=bind,src=$WS_CACHE,dst=/opt/hf-cache" --workdir /workspace/bridge \
     --env HOME=/tmp --env HF_HOME=/opt/hf-cache --env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1 \
     --env PYTHONNOUSERSITE=1 --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONUNBUFFERED=1 --env OMP_NUM_THREADS=2 \
     --env PYTHONPATH=/workspace/bridge/src:/workspace/bridge/3rdparty/Megatron-LM \
-    --env FTCCL_BRIDGE_MIDWARE_LIBRARY=/opt/ftccl/libftccl_midware.so \
+    --env FTCCL_BRIDGE_MIDWARE_LIBRARY=/opt/ftccl/libexaft_midware.so \
     --env FTCCL_JOB_ID --env FTCCL_PHYSICAL_DEVICE="$device" --env SLURM_JOB_ID --env SLURM_STEP_ID \
     --env WS_VICTIM --env WS_INJECT_STEP --env PYTHON_EXEC=/opt/ftccl/source/experiments/warm_standby/observe.py \
     --env GLOO_SOCKET_IFNAME=eno1 --env NCCL_SOCKET_IFNAME=eno1 --env NCCL_IB_DISABLE=1 \

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from compare_precision import compare_fingerprints, exact, read_events, step_values
-from verify_case import checkpoint_fingerprint, checkpoint_inventory
+from verify_case import MIDDLEWARE_NAMES, checkpoint_fingerprint, checkpoint_inventory
 
 
 def read(path):
@@ -46,7 +46,7 @@ def verify(root, reference, world, end):
         assert before[0]["host"] == after[0]["host"]
         hosts.add(after[0]["host"])
         assert before[0]["pid"] != after[0]["pid"] and after[-1]["event"] == "finished"
-        assert any("libftccl_midware.so" in path for path in after[0]["libraries"]), after[0]
+        assert any(Path(path).name in MIDDLEWARE_NAMES for path in after[0]["libraries"]), after[0]
         loaded = [event for event in after if event["event"] == "loaded"]
         assert len(loaded) == 1 and loaded[0]["step"] == resume_step, loaded
         saved = [event for event in after if event["event"] == "submitted"]

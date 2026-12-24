@@ -55,7 +55,7 @@ else
 fi
 
 export LD_LIBRARY_PATH="${ftccl_home}/lib:${ftccl_home}/lib64:${LD_LIBRARY_PATH:-}"
-export LD_PRELOAD="${build_dir}/libftccl_midware.so"
+export LD_PRELOAD="${build_dir}/libexaft_midware.so"
 export NCCL_ALGO=RING
 export NCCL_PROTO=SIMPLE
 export NCCL_CCLD_ENABLE="${NCCL_CCLD_ENABLE:-1}"

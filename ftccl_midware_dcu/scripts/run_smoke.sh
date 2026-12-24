@@ -68,8 +68,8 @@ if [[ ! -x "${build_dir}/ftccl_allreduce_smoke" ]]; then
   echo "build ftccl_midware_dcu first" >&2
   exit 1
 fi
-if [[ ! -f "${build_dir}/libftccl_midware.so" ]]; then
-  echo "missing middleware library: ${build_dir}/libftccl_midware.so" >&2
+if [[ ! -f "${build_dir}/libexaft_midware.so" ]]; then
+  echo "missing middleware library: ${build_dir}/libexaft_midware.so" >&2
   echo "build ftccl_midware_dcu first" >&2
   exit 1
 fi
@@ -151,7 +151,7 @@ mpirun \
     source "'"${env_file}"'"
 
     export LD_LIBRARY_PATH="'"${ftccl_home}"':'"${ftccl_home}"'/lib:'"${ftccl_home}"'/lib64:${LD_LIBRARY_PATH:-}"
-    export LD_PRELOAD="'"${build_dir}"'/libftccl_midware.so"
+    export LD_PRELOAD="'"${build_dir}"'/libexaft_midware.so"
     export NCCL_ALGO=Ring
     export NCCL_PROTO=SIMPLE
     export NCCL_CCLD_ENABLE="'"${NCCL_CCLD_ENABLE:-1}"'"

@@ -1,4 +1,4 @@
-# FTCCl HSDP Large-Scale Data Tests
+# ExaFT HSDP Large-Scale Data Tests
 
 This directory contains thin measurement wrappers for HSDP end-to-end tests.
 

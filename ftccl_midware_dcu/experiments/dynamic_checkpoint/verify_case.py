@@ -8,6 +8,9 @@ import hashlib
 import io
 
 
+MIDDLEWARE_NAMES = ("libexaft_midware.so", "libftccl_midware.so")
+
+
 def checkpoint_inventory(directory, *, rng=True):
     import torch
     from torch.distributed.checkpoint import FileSystemReader
@@ -50,7 +53,7 @@ def verify(root, world, steps, batch, *, zero_writer=False):
         events = [json.loads(line) for line in (root / f"events.g0.r{rank}.jsonl").read_text().splitlines()]
         start = events[0]
         assert start["event"] == "started" and start["world"] == world and start["rank"] == rank, start
-        assert any("libftccl_midware.so" in path for path in start["libraries"]), start
+        assert any(Path(path).name in MIDDLEWARE_NAMES for path in start["libraries"]), start
         assert start["optimizer"].startswith("apex."), start
         saved = [event for event in events if event["event"] == "submitted"]
         committed = [event for event in events if event["event"] == "committed"]

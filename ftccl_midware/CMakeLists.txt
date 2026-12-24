@@ -23,7 +23,7 @@ target_link_directories(ftccl_midware PRIVATE
 )
 target_link_libraries(ftccl_midware PRIVATE nccl cudart dl pthread)
 set_target_properties(ftccl_midware PROPERTIES
-  OUTPUT_NAME "ftccl_midware"
+  OUTPUT_NAME "exaft_midware"
   BUILD_RPATH "${FTCCl_NCCL_HOME}/lib;${FTCCl_NCCL_HOME}/lib64;${CUDA_HOME}/lib64"
 )
 

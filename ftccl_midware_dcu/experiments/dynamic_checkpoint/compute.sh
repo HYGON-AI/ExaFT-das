@@ -72,14 +72,14 @@ docker run --pull=never --rm --init --name "$container" --network host \
     --mount "type=bind,src=$core,dst=/workspace/Megatron-bridge-das/3rdparty/Megatron-LM,readonly" \
     --mount "type=bind,src=$ftccl,dst=/workspace/FTCCL-main,readonly" \
     --mount "type=bind,src=$here/../..,dst=/opt/validation,readonly" \
-    --mount "type=bind,src=$middleware,dst=/opt/ftccl/libftccl_midware.so,readonly" \
+    --mount "type=bind,src=$middleware,dst=/opt/ftccl/libexaft_midware.so,readonly" \
     --mount "type=bind,src=$run,dst=/bench" \
     --mount "type=bind,src=$run/hf-cache,dst=/opt/hf-cache" \
     --workdir /workspace/Megatron-bridge-das \
     --env HOME=/tmp --env HF_HOME=/opt/hf-cache --env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1 \
     --env PYTHONNOUSERSITE=1 --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONUNBUFFERED=1 --env OMP_NUM_THREADS=2 \
     --env PYTHONPATH=/workspace/Megatron-bridge-das/src:/workspace/Megatron-bridge-das/3rdparty/Megatron-LM \
-    --env FTCCL_BRIDGE_MIDWARE_LIBRARY=/opt/ftccl/libftccl_midware.so \
+    --env FTCCL_BRIDGE_MIDWARE_LIBRARY=/opt/ftccl/libexaft_midware.so \
     --env FTCCL_VALIDATION_DIR="/bench/$case_name" \
     --env FTCCL_DYNAMIC_PROFILE_DIR="${FTCCL_DYNAMIC_PROFILE_DIR:-}" \
     --env FTCCL_DYNAMIC_CONTROL_CONFIG="${FTCCL_DYNAMIC_CONTROL_CONFIG:-}" \

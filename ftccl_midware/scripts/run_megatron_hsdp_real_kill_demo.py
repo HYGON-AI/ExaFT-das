@@ -300,7 +300,7 @@ def main() -> int:
             str(project_root / "ftccl_lib" / "build" / "lib" / "libnccl.so.2"),
         )
     )
-    middleware_library = midware_dir / "build" / "libftccl_midware.so"
+    middleware_library = midware_dir / "build" / "libexaft_midware.so"
     for required in (megatron_home / "pretrain_gpt.py", fccl_library, middleware_library):
         if not required.exists():
             raise FileNotFoundError(required)

@@ -128,7 +128,7 @@ docker run "${mode[@]}" --init --pull=never --network host --hostname "$host" --
     --mount "type=bind,src=$FT_HYHAL,dst=/opt/hyhal,readonly" \
     --mount "type=bind,src=$WS_BRIDGE,dst=/workspace/bridge,readonly" \
     --mount "type=bind,src=$WS_CORE,dst=/workspace/bridge/3rdparty/Megatron-LM,readonly" \
-    --mount "type=bind,src=$WS_MIDDLEWARE,dst=/opt/ftccl/libftccl_midware.so,readonly" \
+    --mount "type=bind,src=$WS_MIDDLEWARE,dst=/opt/ftccl/libexaft_midware.so,readonly" \
     --mount "type=bind,src=$WS_MIDWARE,dst=/opt/ftccl/source,readonly" \
     --mount "type=bind,src=$NK_KIT/observe.py,dst=/opt/ftccl/source/experiments/warm_standby/observe.py,readonly" \
     --mount "type=bind,src=$NK_KIT/prepare_node.sh,dst=/opt/ftccl/source/experiments/warm_standby/prepare_node.sh,readonly" \
@@ -140,7 +140,7 @@ docker run "${mode[@]}" --init --pull=never --network host --hostname "$host" --
     --env HOME=/tmp --env HF_HOME=/tmp/hf-cache --env HF_HUB_OFFLINE=1 --env TRANSFORMERS_OFFLINE=1 \
     --env PYTHONNOUSERSITE=1 --env PYTHONDONTWRITEBYTECODE=1 --env PYTHONUNBUFFERED=1 --env OMP_NUM_THREADS=2 --env CUDA_DEVICE_MAX_CONNECTIONS=1 \
     --env PYTHONPATH=/workspace/bridge/src:/workspace/bridge/3rdparty/Megatron-LM \
-    --env FTCCL_BRIDGE_MIDWARE_LIBRARY=/opt/ftccl/libftccl_midware.so \
+    --env FTCCL_BRIDGE_MIDWARE_LIBRARY=/opt/ftccl/libexaft_midware.so \
     --env FTCCL_JOB_ID --env SLURM_JOB_ID --env SLURM_STEP_ID --env WS_ACCUM --env WS_CASE --env WS_INJECT_STEP \
     --env NK_TRAIN --env WS_PRIMARY --env WS_PEER --env WS_SPARE \
     --env PYTHON_EXEC=/opt/ftccl/source/experiments/warm_standby/observe.py \

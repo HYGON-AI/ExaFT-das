@@ -6,7 +6,7 @@ export FTCCL_ROOT="${FTCCL_ROOT:-$(cd "${FTCCL_MIDWARE_DIR}/.." && pwd)}"
 export MEGATRON_HOME="${MEGATRON_HOME:-${FTCCL_ROOT}/Megatron-LM}"
 export FTCCL_BACKEND_LIBRARY="${FTCCL_BACKEND_LIBRARY:-${FTCCL_FCCL_LIBRARY:-${FTCCL_HOME:-${FTCCL_ROOT}/custom-rccl-dtk-26.04/build}/librccl.so}}"
 export FTCCL_FCCL_LIBRARY="${FTCCL_BACKEND_LIBRARY}"
-export FTCCL_MIDWARE_LIBRARY="${FTCCL_MIDWARE_LIBRARY:-${FTCCL_ROOT}/ftccl_midware_dcu/build/libftccl_midware.so}"
+export FTCCL_MIDWARE_LIBRARY="${FTCCL_MIDWARE_LIBRARY:-${FTCCL_ROOT}/ftccl_midware_dcu/build/libexaft_midware.so}"
 export FTCCL_ENABLE="${FTCCL_ENABLE:-1}"
 
 # Device, network and model choices belong to the existing training setup.

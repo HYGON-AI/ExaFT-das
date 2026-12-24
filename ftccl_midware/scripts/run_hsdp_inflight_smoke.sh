@@ -38,7 +38,7 @@ export FTCCL_HSDP_INFLIGHT_SMOKE=1
 export NCCL_ALGO=RING
 export NCCL_PROTO=SIMPLE
 export LD_LIBRARY_PATH="${ftccl_home}/lib:${ftccl_home}/lib64:${LD_LIBRARY_PATH:-}"
-export LD_PRELOAD="${midware_dir}/build/libftccl_midware.so"
+export LD_PRELOAD="${midware_dir}/build/libexaft_midware.so"
 
 declare -a pids=()
 cleanup() {

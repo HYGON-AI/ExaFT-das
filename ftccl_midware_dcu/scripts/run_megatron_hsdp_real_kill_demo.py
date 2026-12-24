@@ -691,7 +691,7 @@ def main() -> int:
     megatron_home = Path(os.environ.get("MEGATRON_HOME", str(project_root / "Megatron-LM")))
     default_rccl = project_root / "custom-rccl-dtk-26.04" / "build" / "librccl.so"
     fccl_library = Path(os.environ.get("FTCCL_BACKEND_LIBRARY") or os.environ.get("FTCCL_FCCL_LIBRARY") or str(default_rccl))
-    middleware_library = Path(os.environ.get("FTCCL_MIDWARE_LIBRARY", str(midware_dir / "build" / "libftccl_midware.so")))
+    middleware_library = Path(os.environ.get("FTCCL_MIDWARE_LIBRARY", str(midware_dir / "build" / "libexaft_midware.so")))
     runtime_library_dirs = [fccl_library.parent]
     if conda_prefix := os.environ.get("CONDA_PREFIX"):
         runtime_library_dirs.append(Path(conda_prefix) / "lib")

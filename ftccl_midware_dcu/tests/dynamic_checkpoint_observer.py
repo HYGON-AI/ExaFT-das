@@ -95,7 +95,7 @@ def main():
     train.training_log = training_log
     libs = sorted({
         line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines()
-        if any(name in line for name in ("libftccl_midware.so", "librccl.so", "libgalaxyhip.so"))
+        if any(name in line for name in ("libexaft_midware.so", "libftccl_midware.so", "librccl.so", "libgalaxyhip.so"))
     })
     record("started", world=int(os.environ["WORLD_SIZE"]), local_rank=int(os.environ["LOCAL_RANK"]),
            dcu_count=torch.cuda.device_count(), middleware=os.environ.get("LD_PRELOAD"), libraries=libs,

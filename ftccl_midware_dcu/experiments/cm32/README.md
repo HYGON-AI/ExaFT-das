@@ -1,6 +1,6 @@
 # Cluster Manager 主控的整节点恢复实验
 
-该目录包含 32 台训练节点、每台 8 张 DCU 的实验源码。冷启动和热备各增加一台备用节点。Cluster Manager 确认内层 Slurm 的故障节点已退出原作业且状态为 DOWN 后，触发节点替换。FTCCL 负责启动或激活替代进程，组织其余进程重新入组，并通过 Megatron Bridge 恢复最近一次全局提交的异步检查点。
+该目录包含 32 台训练节点、每台 8 张 DCU 的实验源码。冷启动和热备各增加一台备用节点。Cluster Manager 确认内层 Slurm 的故障节点已退出原作业且状态为 DOWN 后，触发节点替换。ExaFT 负责启动或激活替代进程，组织其余进程重新入组，并通过 Megatron Bridge 恢复最近一次全局提交的异步检查点。
 
 实验仅处理一次指定非首节点的下线。启动入口和故障注入均需显式选择。请只在授权的隔离实验资源中运行。
 
@@ -23,7 +23,7 @@ bash start.sh --help
 | --- | --- |
 | `Megatron-bridge-das/` | Bridge 0.8.0，`3rdparty/Megatron-LM/` 使用 Core 0.21.0，含匹配 CPython 3.12 的数据集扩展 |
 | `runtime/slurm/`、`runtime/munge/` | 实验专用安装目录，内层 Slurm 支持作业扩展 |
-| `runtime/libftccl_midware.so` | 与训练镜像兼容的 FTCCL DCU 中间件 |
+| `runtime/libexaft_midware.so` | 与训练镜像兼容的 ExaFT DCU 中间件 |
 | `WS_IMAGE` | 每节点已就绪的相同镜像 ID，取 64 位十六进制部分。训练环境包含 PyTorch、HIP、RCCL、NVRx、Transformer Engine、Apex 和 SHCA 插件 |
 | `config.sh` | 核对分区、资源类型、网络接口、设备组和共享目录。训练数据和日志需在各节点同路径可见 |
 

@@ -1,18 +1,18 @@
-# FTCCL
+# ExaFT
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 大规模分布式训练要在数千张加速卡上连续运行数天，单个 rank 故障就可能让整个
-作业前功尽弃。FTCCL 让训练作业在 rank 故障后恢复继续、而不是整单丢失：根据
+作业前功尽弃。ExaFT 让训练作业在 rank 故障后恢复继续、而不是整单丢失：根据
 故障情形与成本权衡，它可以从最近一次框架 checkpoint 重启、移除故障副本后
 继续，或在备用设备上恢复故障 rank。恢复过程对上层训练框架透明。
 
-FTCCL 与 [CCL-D](https://github.com/hpdss-group/CCL-D) 配套——CCL-D 在通信库
-内部完成故障检测与定位，FTCCL 负责故障后的恢复——两者共同覆盖分布式训练的
-故障检测与恢复。FTCCL 面向 DCU/RCCL 系统开发（仓库同时包含 CUDA/NCCL
+ExaFT 与 [CCL-D](https://github.com/hpdss-group/CCL-D) 配套——CCL-D 在通信库
+内部完成故障检测与定位，ExaFT 负责故障后的恢复——两者共同覆盖分布式训练的
+故障检测与恢复。ExaFT 面向 DCU/RCCL 系统开发（仓库同时包含 CUDA/NCCL
 实现），可与 Slurm 或 OpenMPI 作业中的 Megatron-LM 训练集成。
 
-FTCCL 是面向 DCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
+ExaFT 是面向 DCU/RCCL 分布式训练的容错集合通信框架，其恢复流程提供三种恢复路径：
 
 - **框架 Checkpoint** 使用 Megatron 自身的 checkpoint 机制重启作业，并从最近一次完整
   checkpoint 恢复训练状态。
@@ -40,8 +40,8 @@ DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass �
 ## 仓库结构
 
 ```text
-FTCCL/
-├── custom-rccl-dtk-26.04/      带 FTCCL 扩展的 RCCL 后端
+ExaFT/
+├── custom-rccl-dtk-26.04/      带 ExaFT 扩展的 RCCL 后端
 ├── ftccl_midware_dcu/
 │   ├── src/                      HIP/RCCL 原生拦截层
 │   ├── python/
@@ -53,7 +53,7 @@ FTCCL/
 ├── datatest/                    测量与结果汇总脚本
 ├── ftccl_lib/                   CUDA/NCCL 实现
 ├── ftccl_midware/               CUDA/NCCL 中间层
-├── env.sh                       DCU 仓库路径和 FTCCL 运行默认值
+├── env.sh                       DCU 仓库路径和 ExaFT 运行默认值
 ├── README.md
 └── README.zh-CN.md
 ```
@@ -76,16 +76,16 @@ DCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 | 编译工具 | CMake 3.18 及以上、Make、Git、C++17 编译器、`hipcc`、`rocm-cmake` |
 | Megatron | 基于 Megatron Core 0.15.0 的外部 DCU 兼容版本 |
 
-使用 FTCCL 前，先激活平台提供的 DCU/DTK、Python、MPI 和网络环境。
+使用 ExaFT 前，先激活平台提供的 DCU/DTK、Python、MPI 和网络环境。
 所有 worker 节点需使用相同的仓库、动态库和 Python 绝对路径。
 
 ## 安装
 
-### 1. 获取 FTCCL 和 Megatron-LM
+### 1. 获取 ExaFT 和 Megatron-LM
 
 ```bash
-git clone https://github.com/hpdss-group/FTCCL.git
-cd FTCCL
+git clone https://github.com/hpdss-group/FTCCL.git ExaFT
+cd ExaFT
 export FTCCL_ROOT="$PWD"
 
 # 实际运行时请使用与目标平台匹配的 DCU Megatron 版本。
@@ -155,10 +155,10 @@ cmake --build ftccl_midware_dcu/build -j "$(nproc)"
 
 ```text
 custom-rccl-dtk-26.04/build/librccl.so
-ftccl_midware_dcu/build/libftccl_midware.so
+ftccl_midware_dcu/build/libexaft_midware.so
 ```
 
-### 4. 加载 FTCCL 环境
+### 4. 加载 ExaFT 环境
 
 `env.sh` 为 `FTCCL_ROOT`、`MEGATRON_HOME`、`FTCCL_RCCL_HOME`、两个运行时
 动态库以及集合通信参数设置仓库内默认值。所有路径都可在加载前覆盖。
@@ -177,10 +177,10 @@ test -r "$FTCCL_MIDWARE_LIBRARY"
 ## 接入现有训练任务
 
 保留原有调度资源、设备绑定、网络配置、模型参数和 Megatron 命令，
-在 worker 启动边界加入 FTCCL：
+在 worker 启动边界加入 ExaFT：
 
 ```bash
-export FTCCL_ROOT=/absolute/path/to/FTCCL
+export FTCCL_ROOT=/absolute/path/to/ExaFT
 export MEGATRON_HOME=/absolute/path/to/dcu-megatron
 source "$FTCCL_ROOT/env.sh"
 export FTCCL_ENABLE=1
@@ -190,7 +190,7 @@ exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
 ```
 
 将上述片段放入 MPI 或调度器启动的 worker 脚本。辅助脚本会选择修改后的
-RCCL 库、预加载 FTCCL middleware、加入 Python 适配层，并启用检测和恢复运行时。
+RCCL 库、预加载 ExaFT middleware、加入 Python 适配层，并启用检测和恢复运行时。
 配套的无 Python 恢复适配器运行可设置 `FTCCL_ENABLE=0`。
 
 每个作业应使用独立的共享控制目录：
@@ -376,7 +376,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 所有对比方法使用相同的模型、拓扑、batch、优化器、随机种子、allocation 和故障位置。
 记录以下内容：
 
-- FTCCL 和外部 Megatron 的 commit；
+- ExaFT 和外部 Megatron 的 commit；
 - DCU、DTK、PyTorch、RCCL 和 MPI 版本；
 - 训练与备用 hostfile、并行拓扑和模型配置；
 - 故障 rank 或 replica 以及注入时刻；
@@ -390,7 +390,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 
 ## License
 
-FTCCL 以 [BSD 3-Clause 许可证](LICENSE) 发布。
+ExaFT 以 [BSD 3-Clause 许可证](LICENSE) 发布。
 
 仓库保留了 RCCL/NCCL 源码组件的上游许可证文件，包括
 `custom-rccl-dtk-26.04/LICENSE.txt` 和 `ftccl_lib/LICENSE.txt`。外部 Megatron 代码遵循其上游许可证。

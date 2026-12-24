@@ -12,7 +12,7 @@ Controller 日志中的 `inputs.risk_selection.nodes` 给出节点模式、归�
 
 ## 综合实机对照
 
-`run_live.sh` 在已分配的两节点 Slurm 作业中运行。先执行 `fixed`，再执行 `dynamic`，两次提供 FTCCL、Bridge、Core 和同一个实验目录。实验目录的 `cm-source/` 保存审核过的 `nhc_monitor.py`、`fault_detection.py` 和 `node_blacklist_manager.py`。原始采集和序列化复现见 [采集说明](cluster_telemetry.md)。
+`run_live.sh` 在已分配的两节点 Slurm 作业中运行。先执行 `fixed`，再执行 `dynamic`，两次提供 ExaFT、Bridge、Core 和同一个实验目录。实验目录的 `cm-source/` 保存审核过的 `nhc_monitor.py`、`fault_detection.py` 和 `node_blacklist_manager.py`。原始采集和序列化复现见 [采集说明](cluster_telemetry.md)。
 
 对照使用每节点 2 张 DCU、PP=2、120 步、全局批量 8。动态组在原有 Controller 决策后发布训练期间采集的真实硬件数据，并用 Cluster Manager 原生序列化器发布受控评分。拟合历史明确写入实验命名空间，采用受控标签触发可观测的间隔变化。第 93 步前给 Rank 1 注入单次故障，沿用原恢复启动器并与固定间隔对照比较。实验日志和 Checkpoint 清理记录保留在本次实验目录。
 
