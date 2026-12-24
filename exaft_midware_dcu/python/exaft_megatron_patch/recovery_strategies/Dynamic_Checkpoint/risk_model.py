@@ -750,7 +750,7 @@ def select_task_risk(fallback: RiskEstimate | None, view: ClusterManagerView | N
         return choose(fallback, "unverified_history")
 
     base = pooled_node_base_rate(history.exposures, history.incidents, as_of=as_of,
-                                 source="ftccl_node_history", coverage_confirmed=True)
+                                 source="exaft_node_history", coverage_confirmed=True)
     detail["base"] = asdict(base)
     if not base.valid:
         return choose(fallback, "insufficient_node_history")
@@ -834,7 +834,7 @@ class RuntimeClusterRisk:
         self.requests = Queue(maxsize=1)
         self.request = None
         self.ready = None
-        Thread(target=self._serve, args=(on_restore,), name="ftccl-cluster-risk", daemon=True).start()
+        Thread(target=self._serve, args=(on_restore,), name="exaft-cluster-risk", daemon=True).start()
 
     def _serve(self, on_restore):
         if on_restore is not None:

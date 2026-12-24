@@ -1,4 +1,4 @@
-"""Auto-install the FTCCl Megatron runtime patch when PYTHONPATH points here."""
+"""Auto-install the ExaFT Megatron runtime patch when PYTHONPATH points here."""
 
 try:
     import multiprocessing
@@ -18,5 +18,5 @@ except SystemExit:
 except Exception as exc:  # Keep startup failures explicit and easy to diagnose.
     import sys
 
-    print(f"[ftccl-python] failed to install: {exc!r}", file=sys.stderr, flush=True)
+    print(f"[exaft-python] failed to install: {exc!r}", file=sys.stderr, flush=True)
     raise

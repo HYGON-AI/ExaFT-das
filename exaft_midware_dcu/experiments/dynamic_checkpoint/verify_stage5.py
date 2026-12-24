@@ -8,6 +8,9 @@ import sys
 from compare_precision import compare_fingerprints, exact, step_values
 from verify_case import MIDDLEWARE_NAMES, checkpoint_fingerprint, checkpoint_inventory
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from exaft_megatron_patch.recovery_strategies.Dynamic_Checkpoint.recovery import read_checkpoint_plan
+
 
 def items(path):
     with path.open() as stream:
@@ -133,7 +136,7 @@ def verify(root, world, end):
     (root / f"fingerprint.{end}.json").write_text(json.dumps(fingerprint, indent=2) + "\n")
     sidecar = None
     if by_rank:
-        sidecar = read(directory / "ftccl_save_plan.json")
+        sidecar = read_checkpoint_plan(directory)
         assert sidecar["checkpoint_step"] == sidecar["durable_step"] == end, sidecar
         assert sidecar["plan"] == source[-1]["plan"], (sidecar, source[-1])
     if recovery:

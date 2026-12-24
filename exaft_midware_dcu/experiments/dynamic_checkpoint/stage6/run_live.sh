@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ftccl=$1
+exaft=$1
 bridge=$2
 core=$3
 cm=$4
@@ -36,6 +36,6 @@ PY
 
 unset EXAFT_DYNAMIC_CONTROL_CONFIG EXAFT_TEST_FAULT EXAFT_TEST_FAULT_PLAN EXAFT_TEST_REFERENCE EXAFT_TEST_WRITE_DELAY
 export EXAFT_TEST_STAGE6=1 EXAFT_TEST_NODES=1
-bash "$stage5/run_stage5.sh" "$ftccl" "$bridge" "$core" "$run" fixed-stage6 2 36 4
+bash "$stage5/run_stage5.sh" "$exaft" "$bridge" "$core" "$run" fixed-stage6 2 36 4
 export EXAFT_TEST_REFERENCE=/bench/fixed-stage6
-exec bash "$stage5/run_stage5.sh" "$ftccl" "$bridge" "$core" "$run" dynamic-stage6 2 36 4
+exec bash "$stage5/run_stage5.sh" "$exaft" "$bridge" "$core" "$run" dynamic-stage6 2 36 4

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One Slurm step and one container per host. Each FTCCL worker still has a separate agent.
+# One Slurm step and one container per host. Each ExaFT worker still has a separate agent.
 set -euo pipefail
 host=$1
 device=$2
@@ -42,7 +42,7 @@ if [[ ${4-} != --on-node ]]; then
         read -r rc < "$step_rc"
         exit "$rc"
     fi
-    # Launch only after all requests on this host have been published by FTCCL.
+    # Launch only after all requests on this host have been published by ExaFT.
     for i in "${devices[@]}"; do
         dir="$run_dir/g$generation-r$((first+i))"
         until [[ -f "$dir/output.log" && -s "$dir/request.json" ]]; do
@@ -75,7 +75,7 @@ for i in {0..7}; do
     cards+=(--device="/dev/dri/$render" --device="$card" --group-add "$(stat -c %g /dev/dri/$render)")
 done
 for i in "${devices[@]}"; do date +%s%N > "$run_dir/g$generation-r$((first+i))/resource.ns"; done
-container="ftccl-ws-$EXAFT_JOB_ID-$(basename "$(dirname "$run_dir")")-$(basename "$run_dir")-$host"
+container="exaft-ws-$EXAFT_JOB_ID-$(basename "$(dirname "$run_dir")")-$(basename "$run_dir")-$host"
 trap 'docker stop -t 5 "$container" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' INT TERM
 docker run --rm --init --pull=never --network host --hostname "$host" --name "$container" \

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 action=$1
-ftccl=$2
+exaft=$2
 bridge=$3
 core=$4
 run=$5
@@ -34,7 +34,7 @@ train() {
     fi
     srun "${allocation[@]}" --job-name="$case_name" --cpus-per-task=24 --gres=dcu:Hygon:2 \
         --output="$run/$case_name-%j-%s.%N.out" --error="$run/$case_name-%j-%s.%N.err" \
-        bash "$stage5/run_stage5.sh" "$ftccl" "$bridge" "$core" "$run" "$case_name" 2 "$steps" "$batch" "${pipeline[@]}"
+        bash "$stage5/run_stage5.sh" "$exaft" "$bridge" "$core" "$run" "$case_name" 2 "$steps" "$batch" "${pipeline[@]}"
 }
 
 capture() {

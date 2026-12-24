@@ -85,7 +85,7 @@ def compare_control(control, actual, world_size, train_iters):
         "status": "PASS", "control": str(control), "exact_all_rank_final_state": True,
         "exact_rank_local_losses": True, "world_size": world_size, "iterations": train_iters,
     })
-    print("FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1", flush=True)
+    print("EXAFT_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1", flush=True)
 
 
 def main():
@@ -162,7 +162,7 @@ def main():
         assert migration.read_json(root / f"exit.{plan.victims[0]}.0.json")["status"] == -signal.SIGKILL
     if args.compare_with:
         compare_control(Path(args.compare_with).resolve(), root, plan.world_size, args.train_iters)
-    label = "FTCCL_CAR_DEMO_PASS" if args.car_profile else "FTCCL_MIGRATION_DEMO_PASS"
+    label = "EXAFT_CAR_DEMO_PASS" if args.car_profile else "EXAFT_MIGRATION_DEMO_PASS"
     print(f"{label} mode={'control' if args.no_kill else 'real-kill'} run={root}", flush=True)
 
 

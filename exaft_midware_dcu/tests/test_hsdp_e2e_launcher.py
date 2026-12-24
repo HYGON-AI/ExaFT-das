@@ -29,7 +29,7 @@ def test_e2e_reuses_multinode_allocation(tmp_path, allocation, world):
     python.write_text(f'#!/bin/sh\nif [ "$1" = "-" ]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
                       f'exec {shlex.quote(sys.executable)} -c {shlex.quote(capture)} "$@"\n')
     python.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("EXAFT_", "FTCCl_", "SLURM_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("EXAFT_", "SLURM_"))}
     env.update(PATH=f"{binaries}:{env['PATH']}", EXAFT_ROOT=str(tmp_path),
                EXAFT_RCCL_HOME=str(tmp_path), EXAFT_SLOTS_PER_NODE="2",
                TEST_INVOCATION=str(tmp_path / "invocation.json"))

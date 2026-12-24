@@ -1,4 +1,4 @@
-"""FTCCL supervisor for a worker-exit event and one replacement generation."""
+"""ExaFT supervisor for a worker-exit event and one replacement generation."""
 
 from dataclasses import asdict
 import os

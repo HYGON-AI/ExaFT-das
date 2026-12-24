@@ -22,7 +22,7 @@ def interrupt_communicators():
         if isinstance(backend, dist.ProcessGroupNCCL) and backend not in backends:
             backends.append(backend)
     if backends:
-        with ThreadPoolExecutor(max_workers=len(backends), thread_name_prefix="ftccl-abort") as pool:
+        with ThreadPoolExecutor(max_workers=len(backends), thread_name_prefix="exaft-abort") as pool:
             pending = [pool.submit(backend.abort) for backend in backends]
             for future in pending:
                 future.result()
@@ -35,7 +35,7 @@ class FaultWatcher:
         self.stopped = threading.Event()
         self.detected = threading.Event()
         self.error = None
-        self.thread = threading.Thread(target=self._watch, name="ftccl-migration-fault", daemon=True)
+        self.thread = threading.Thread(target=self._watch, name="exaft-migration-fault", daemon=True)
 
     def start(self):
         self.thread.start()

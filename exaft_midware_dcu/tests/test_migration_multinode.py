@@ -28,7 +28,7 @@ def test_shared_multinode_launcher_reserves_spare_only_for_migration(tmp_path, s
     python.write_text(f'#!/bin/sh\nif [ "$1" = "-" ]; then exec {shlex.quote(sys.executable)} "$@"; fi\n'
                       f'exec {shlex.quote(sys.executable)} -c {shlex.quote(capture)} "$@"\n')
     python.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("EXAFT_", "FTCCl_", "SLURM_"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("EXAFT_", "SLURM_"))}
     env.update(PATH=f"{binaries}:{env['PATH']}", EXAFT_ROOT=str(tmp_path),
                EXAFT_RCCL_HOME=str(tmp_path), SLURM_JOB_ID="test", SLURM_JOB_NODELIST="test-nodes",
                EXAFT_SLOTS_PER_NODE="2", EXAFT_HSDP_RECOVERY_STRATEGY=strategy,

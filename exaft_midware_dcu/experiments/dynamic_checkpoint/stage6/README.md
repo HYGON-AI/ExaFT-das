@@ -28,4 +28,4 @@
 
 - `samples/` 中两个样本由阶段六核对的 Cluster Manager `PersistenceManager.save` 和 `NodePoolProxy._save_snapshots` 生成，内容是受控夹具。
 - `TZ=UTC python3 -B replay.py <阶段五 dynamic/profile> <Cluster Manager 的 node_blacklist_manager.py> <新输出目录>` 离线回放阶段五第 12 步的实测 Profiler 数据。使用原生序列化器依次发布 0 分和上调后的记录，核对完整风险及间隔结果。
-- `bash run_live.sh "$FTCCL" "$BRIDGE" "$CORE" "$CLUSTER_MANAGER" "$RUN_DIR"` 是已授权 Slurm `test` 分配内单节点 2 DCU 的实验入口。`RUN_DIR` 是本次实验的空目录。设置 `EXAFT_TEST_MIDDLEWARE` 指向已有的已构建库。脚本依次运行固定间隔对照和动态策略，动态组第 25 步前向 Rank 1 发信号，比较恢复后的 Loss、状态和 Rank 保存计划。实验收尾清理本次 Checkpoint，保留日志、指纹和清理记录。
+- `bash run_live.sh "$EXAFT_ROOT" "$BRIDGE" "$CORE" "$CLUSTER_MANAGER" "$RUN_DIR"` 是已授权 Slurm `test` 分配内单节点 2 DCU 的实验入口。`RUN_DIR` 是本次实验的空目录。设置 `EXAFT_TEST_MIDDLEWARE` 指向已有的已构建库。脚本依次运行固定间隔对照和动态策略，动态组第 25 步前向 Rank 1 发信号，比较恢复后的 Loss、状态和 Rank 保存计划。实验收尾清理本次 Checkpoint，保留日志、指纹和清理记录。

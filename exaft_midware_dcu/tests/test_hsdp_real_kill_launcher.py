@@ -248,8 +248,8 @@ def test_hsdp_physical_smoke_supports_continuous_generations():
 
     assert "--failure-events" in source
     assert "--replica-size" in source
-    assert "FTCCL_HSDP_REPLICA_PLAN generation=" in source
-    assert "FTCCL_HSDP_CONTINUOUS_PASS" in source
+    assert "EXAFT_HSDP_REPLICA_PLAN generation=" in source
+    assert "EXAFT_HSDP_CONTINUOUS_PASS" in source
     assert "activeRanks" in binary
     assert "ncclCommInitRank" in binary
     assert "current_index" in binary

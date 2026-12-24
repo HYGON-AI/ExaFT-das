@@ -23,13 +23,13 @@ Bridge 源码位置以 `Megatron-bridge-das/src/megatron/bridge/training/` 为�
 | Q | NVRx `core.py:514 PersistentAsyncCaller.schedule_async_call`、`:745–765` worker 取任务及进入预载 | 前台调用提交至后台开始预载，含队列传输。没有预载时到进入写入，秒。无分片 Rank 无样本 |
 | W | NVRx `core.py:752–764` worker 执行 `async_fn`，`filesystem_async.py:506–560 get_save_function_and_args` | 原生后台写函数经过的时间，秒。无分片 Rank 无样本 |
 | B | NVRx `core.py:557–605 is_current_async_call_done`、`:878–879` SHM 复用时的本地阻塞完成检查 | 前台准备阶段为旧请求轮询等待的时间，秒。训练末尾等待另由原生流程处理 |
-| I | FTCCL 对齐 Bridge Step 和同节点 writer 区间 | 有写入重叠的 Step 与干净 Step 的中位数差，秒。有两组有效样本才给值 |
+| I | ExaFT 对齐 Bridge Step 和同节点 writer 区间 | 有写入重叠的 Step 与干净 Step 的中位数差，秒。有两组有效样本才给值 |
 | S | Bridge `checkpointing.py:1770–1788` 原生完成回调及全局屏障，NVRx writer 的 `checkpoint_dir` | 全局完成后由 Rank 0 汇总该快照目录的常规文件字节数 |
 | M | NVRx `filesystem_async.py:163–172` SHM 缓存和 `:446–467` 在途张量、ByteIO | CPU SHM 暂存缓存和在途缓冲区分别采样，字节。节点内用设备号、inode 和存储偏移识别同一共享存储，任务汇总按节点求和。ByteIO 和私有 Tensor 计入可辨识的在途输入，后台的临时工作内存不在采样范围 |
 | C | Linux `/proc/meminfo`、`/dev/shm`、cgroup 内存限制 | 取可观测主存、共享内存及容器限制中的最小可用量，扣除预留并在零截断，字节。任务预算按最小节点余量 |
 | k_current | Bridge `train.py:513–528` Step 返回以及 `:612` 迭代步推进 | 最后一个有效完成的训练迭代步 |
-| k_durable | Bridge `checkpointing.py:901 DefaultCheckpointManager.load`、`:1781–1788` 全局屏障，FTCCL `strategy.py:115–127` 恢复登记 | 原生返回的已加载恢复步或 Rank 0 在全局完成回调后观测到的持久化步 |
-| A | FTCCL `profiler.summarize` | `k_current - k_durable`，步。尚无确认的可恢复 Checkpoint 时无值 |
+| k_durable | Bridge `checkpointing.py:901 DefaultCheckpointManager.load`、`:1781–1788` 全局屏障，ExaFT `strategy.py:115–127` 恢复登记 | 原生返回的已加载恢复步或 Rank 0 在全局完成回调后观测到的持久化步 |
+| A | ExaFT `profiler.summarize` | `k_current - k_durable`，步。尚无确认的可恢复 Checkpoint 时无值 |
 
 `I` 反映本次观测到的 Step 时间差。未观测到后台重叠的短实验只能给基础耗时。使用 Profiler 有日志、缓冲区采样和文件大小扫描开销。
 
@@ -62,4 +62,4 @@ python3 -B exaft_midware_dcu/tests/test_dynamic_checkpoint_profiler.py
 python3 -B exaft_midware_dcu/tests/test_dynamic_checkpoint_risk_model.py
 ```
 
-小规模实机验证沿用 `compute.sh` 和 `train_case.sh`，使用已经验收的 Llama 3.2 1B 训练配置，单节点双 DCU、固定每两步保存、共六步。复用阶段二同配置精度基线。第 2 步完成全局提交后，在第 3 步杀 Rank 1，由 FTCCL 原有恢复启动器加载第 2 步。实验目录保留启动命令、各 Rank 日志、恢复记录、精度结果、原始采集及摘要，最后清理 checkpoint 数据。
+小规模实机验证沿用 `compute.sh` 和 `train_case.sh`，使用已经验收的 Llama 3.2 1B 训练配置，单节点双 DCU、固定每两步保存、共六步。复用阶段二同配置精度基线。第 2 步完成全局提交后，在第 3 步杀 Rank 1，由 ExaFT 原有恢复启动器加载第 2 步。实验目录保留启动命令、各 Rank 日志、恢复记录、精度结果、原始采集及摘要，最后清理 checkpoint 数据。

@@ -14,7 +14,8 @@ import time
 
 CONTROL_ENV = "EXAFT_DYNAMIC_RECOVERY_DIR"
 CONFIG_ENV = "EXAFT_DYNAMIC_CONTROL_CONFIG"
-PLAN_FILE = "ftccl_save_plan.json"
+PLAN_FILE = "exaft_save_plan.json"
+_LEGACY_PLAN_FILE = "ftccl_save_plan.json"
 _RESTART_TIMEOUT = 180
 _LOG = logging.getLogger(__name__)
 
@@ -85,21 +86,29 @@ def _open_risk_history():
     return None
 
 
+def read_checkpoint_plan(directory: Path) -> dict:
+    try:
+        text = (directory / PLAN_FILE).read_text()
+    except FileNotFoundError:
+        text = (directory / _LEGACY_PLAN_FILE).read_text()
+    return json.loads(text)
+
+
 def wait_for_checkpoint_files(directory: Path, *, dynamic: bool, timeout: float) -> None:
     """Refresh directory visibility and open the committed metadata on this host."""
     required = [".metadata", "metadata.json", "train_state.pt"]
-    if dynamic:
-        required.append(PLAN_FILE)
     deadline = time.monotonic() + timeout
     while True:
         try:
             # Readdir refreshes lookups that cached an absent filename before NFS publication.
             with os.scandir(directory) as entries:
                 names = {entry.name for entry in entries}
-            missing = set(required) - names
+            plan_file = _LEGACY_PLAN_FILE if PLAN_FILE not in names and _LEGACY_PLAN_FILE in names else PLAN_FILE
+            filenames = [*required, plan_file] if dynamic else required
+            missing = set(filenames) - names
             if missing:
                 raise FileNotFoundError(f"Directory entries not yet visible: {sorted(missing)}")
-            for name in required:
+            for name in filenames:
                 with (directory / name).open("rb") as source:
                     if not source.read(1):
                         raise EOFError(f"Empty committed checkpoint metadata: {name}")
@@ -210,7 +219,7 @@ def run_recovery_launcher(root: Path) -> None:
             self._stop_workers(group)
             self._event(group, "stopped", attempt - 1, worker_pids=old_workers,
                         orphan_pids=self._orphan_pids, remaining_pids=[])
-            key = f"ftccl-dynamic-restart/{attempt}"
+            key = f"exaft-dynamic-restart/{attempt}"
             barrier(group.store, group.group_world_size, key + "/stopped", barrier_timeout=_RESTART_TIMEOUT)
             if group.group_rank == 0:
                 committed = json.loads((root / "latest-committed.json").read_text())

@@ -9,9 +9,9 @@
   "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/__init__.py": "6f3fab31d121370a0cc71ad433e81acd80bf1b7162fc65a3114cba1a46053237",
   "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/bridge.py": "c3b4d6fd1c727be603487dabad2964c19b3f27f78314578648010ea5e895fd40",
   "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/protocol.py": "210be1e586ef176723f2ee4e9eeadc8400ea1e0be0f9a6d46464d26238bd9118",
-  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/rejoin.py": "faed6f48737873ba1556d4f5912917851a9885c117ea43d6f3f9b7c65f770c3a",
-  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/runtime.py": "0ef1a94084042be313842cae17c5b85270d4d92b6ef6dc7b089b6d189ab0e6ea",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/rejoin.py": "fd93c0dadf7734fb9e6951bad81b9b3f867dc079284cb198cd3239b58b35a846",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/runtime.py": "13558a032ef1892ff3bd074f0273daf2e3200e8930a972187a94689f72e9a7d6",
   "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/strategy.py": "78f5978ec35cee768c5722014218df4866991f9c68351d6c59e3eea169a0ca12",
   "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/warmup.py": "a1a51f7eac290cf6908d440605bf405717c3e1ee10c2f066c19e4e011fd752bd",
-  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/worker.py": "436f205c5e2e5404506171fdbfbdd82ce42439fc8316ee46a9355ef20b3a58ed"
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/worker.py": "be6e96a60563068c8da5dfa36c13a3c10186a2447dbbc5891873ba9e9209b684"
 }

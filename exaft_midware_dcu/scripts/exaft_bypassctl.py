@@ -58,7 +58,7 @@ def publish_physical_request(args, failed_ranks: list[int]) -> int:
     failed_rank = failed_ranks[0]
 
     request = {
-        "schema": "ftccl.bypass.v1",
+        "schema": "exaft.bypass.v1",
         "generation": generation,
         "failed_rank": failed_rank,
         "failed_ranks": failed_ranks,
@@ -85,7 +85,7 @@ def publish_physical_request(args, failed_ranks: list[int]) -> int:
         write_atomic(sync_dir / "propagate_error", "1\n")
 
     print(
-        "FTCCL_BYPASS_REQUEST "
+        "EXAFT_BYPASS_REQUEST "
         f"generation={generation} failed_ranks={failed_ranks} survivors={survivors} "
         f"sync_dir={sync_dir} mark_killed={args.mark_killed}",
         flush=True,
@@ -100,7 +100,7 @@ def publish_replica_request(args) -> int:
         raise SystemExit("--mark-killed cannot be used with unresolved --replica requests")
     generation = next_generation(sync_dir, args.generation)
     request = {
-        "schema": "ftccl.bypass.v1",
+        "schema": "exaft.bypass.v1",
         "generation": generation,
         "mode": "hsdp",
         "requested_replica": args.replica,
@@ -120,7 +120,7 @@ def publish_replica_request(args) -> int:
     if args.propagate_error:
         write_atomic(sync_dir / "propagate_error", "1\n")
     print(
-        "FTCCL_HSDP_REPLICA_REQUEST_PENDING "
+        "EXAFT_HSDP_REPLICA_REQUEST_PENDING "
         f"generation={generation} requested_replica={args.replica} "
         f"closure_mode={args.closure_mode or 'default'} sync_dir={sync_dir}",
         flush=True,
@@ -207,12 +207,12 @@ def clear_request(args) -> int:
                 path.unlink()
             except FileNotFoundError:
                 pass
-    print(f"FTCCL_BYPASS_REQUEST_CLEARED sync_dir={sync_dir}", flush=True)
+    print(f"EXAFT_BYPASS_REQUEST_CLEARED sync_dir={sync_dir}", flush=True)
     return 0
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Publish or inspect FTCCL bypass requests.")
+    parser = argparse.ArgumentParser(description="Publish or inspect ExaFT bypass requests.")
     parser.add_argument(
         "--sync-dir",
         default=os.environ.get("EXAFT_BYPASS_DIR", "/tmp/exaft_bypass"),

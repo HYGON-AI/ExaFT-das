@@ -1,6 +1,6 @@
 """DCU Megatron adaptor compatibility shim.
 
-FTCCl's middleware installs the actual training/recovery hooks from
+ExaFT's middleware installs the actual training/recovery hooks from
 ``sitecustomize``.  This module keeps legacy DCU Megatron entrypoints importable
 and applies DCU startup adjustments that used to live in the machine-local
 ``dcu_megatron`` adaptor tree.

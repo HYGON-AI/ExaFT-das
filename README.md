@@ -173,8 +173,8 @@ exaft_midware_dcu/build/libexaft_midware.so
 
 ### 4. Load the ExaFT environment
 
-When reusing a launch script from an earlier version, update its `FTCCL_*`
-environment variables to the corresponding `EXAFT_*` names and rebuild the
+When reusing a launch script from an earlier version, migrate its environment
+variables to the `EXAFT_*` names documented below and rebuild the
 middleware from this checkout so it reads the new names.
 
 `env.sh` sets repository-local defaults for `EXAFT_ROOT`, `MEGATRON_HOME`,
@@ -285,8 +285,8 @@ bash exaft_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --recovery-strategy checkpoint
 ```
 
-The control marker is `FTCCL_HSDP_NO_KILL_PASS`; a successful recovery run
-ends with `FTCCL_HSDP_REAL_KILL_PASS`. Preserve the per-rank logs and confirm a
+The control marker is `EXAFT_HSDP_NO_KILL_PASS`; a successful recovery run
+ends with `EXAFT_HSDP_REAL_KILL_PASS`. Preserve the per-rank logs and confirm a
 successful post-recovery optimizer step.
 
 For full-state checkpoint measurements, save and restore the model, optimizer,
@@ -313,7 +313,7 @@ The E2E entry runs a matched control followed by the fault case. Success is
 reported as:
 
 ```text
-FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
+EXAFT_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
 ```
 
 For a Slurm allocation, migration reserves the final allocated node as the
@@ -396,8 +396,8 @@ bash exaft_midware_dcu/scripts/run_hsdp_smoke.sh \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
-The acceptance markers are `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` and
-`FTCCL_HSDP_SMOKE_SUITE_PASS`.
+The acceptance markers are `EXAFT_MIDDLEWARE_DCU_SMOKE_PASS` and
+`EXAFT_HSDP_SMOKE_SUITE_PASS`.
 
 Repository regression tests are under `exaft_midware_dcu/tests/`:
 

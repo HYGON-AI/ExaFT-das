@@ -18,7 +18,9 @@ import time
 
 from .cost_model import inputs_from_profile, solve
 from .profiler import summarize
-from .recovery import CONFIG_ENV, CONTROL_ENV, PLAN_FILE, generation, record_confirmed_restore, write_record
+from .recovery import (
+    CONFIG_ENV, CONTROL_ENV, PLAN_FILE, generation, read_checkpoint_plan, record_confirmed_restore, write_record,
+)
 from .risk_model import ClusterRiskConfig, RuntimeClusterRisk, explicit_task_rate, history_run_id
 
 
@@ -324,7 +326,7 @@ class BridgeControl:
         if path.name != expected:
             path /= expected
         try:
-            snapshot = json.loads((path / PLAN_FILE).read_text())
+            snapshot = read_checkpoint_plan(path)
             if snapshot["world_size"] != self.world:
                 return None, "checkpoint_world_size_mismatch"
             decided, inputs = snapshot["decided_ns"], snapshot["inputs"]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=ftccl-cm32
+#SBATCH --job-name=exaft-cm32
 #SBATCH -N32
 #SBATCH --no-kill
 set -euo pipefail
@@ -16,7 +16,7 @@ mkdir -m 700 "$WS_LEASES"
 echo "BATCH job=$SLURM_JOB_ID pid=$$ nodes=$SLURM_JOB_NODELIST date=$(date -Is)"
 exec python3 -Bu "$lab/stack/cm/cluster_manager/main.py" \
     --nodes_num 32 --slots 8 --exec "$NK_KIT/prepare_node.sh" --hostfile "$NK_ROOT/allowed.hosts" \
-    --job_id "$SLURM_JOB_ID" --job_name ftccl-cm32 --sbatch_script "$NK_KIT/batch.sh" \
+    --job_id "$SLURM_JOB_ID" --job_name exaft-cm32 --sbatch_script "$NK_KIT/batch.sh" \
     --exaft-args --recovery-strategy Warm_Standby --master-port "$((NK_PORT+270))" \
     --ready-timeout 1080 --activation-timeout 540 --heartbeat-timeout 180 \
     /opt/ws7/deepseek.py \

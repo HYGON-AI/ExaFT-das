@@ -1,4 +1,4 @@
-"""Explicit Megatron Bridge checkpoint integration for FTCCL."""
+"""Explicit Megatron Bridge checkpoint integration for ExaFT."""
 
 __all__ = ["DynamicCheckpointManager", "run_bridge_recipe"]
 

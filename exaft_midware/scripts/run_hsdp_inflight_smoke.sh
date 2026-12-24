@@ -6,7 +6,7 @@ failed_ranks="${EXAFT_HSDP_INFLIGHT_FAILED_RANKS:-4,5}"
 count="${EXAFT_HSDP_INFLIGHT_COUNT:-16777216}"
 midware_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$(cd "${midware_dir}/.." && pwd)"
-ftccl_home="${EXAFT_HOME:-${repo_root}/exaft_lib/build}"
+exaft_home="${EXAFT_HOME:-${repo_root}/exaft_lib/build}"
 sync_dir="${EXAFT_BYPASS_DIR:-/tmp/exaft_hsdp_inflight}"
 bin="${midware_dir}/build/exaft_hsdp_allreduce_smoke"
 
@@ -37,7 +37,7 @@ export EXAFT_BYPASS_DIR="${sync_dir}"
 export EXAFT_HSDP_INFLIGHT_SMOKE=1
 export NCCL_ALGO=RING
 export NCCL_PROTO=SIMPLE
-export LD_LIBRARY_PATH="${ftccl_home}/lib:${ftccl_home}/lib64:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="${exaft_home}/lib:${exaft_home}/lib64:${LD_LIBRARY_PATH:-}"
 export LD_PRELOAD="${midware_dir}/build/libexaft_midware.so"
 
 declare -a pids=()

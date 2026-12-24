@@ -820,7 +820,7 @@ def main() -> int:
         if bad_survivors or bad_victims:
             raise RuntimeError(f"unexpected exit codes survivors={bad_survivors} victims={bad_victims}; logs={log_dir}")
         label = "NO_KILL" if args.no_kill else "REAL_KILL"
-        print(f"FTCCL_HSDP_{label}_PASS events={event_count} killed={sorted(killed_original_ranks)} exit_codes={exit_codes} logs={log_dir}", flush=True)
+        print(f"EXAFT_HSDP_{label}_PASS events={event_count} killed={sorted(killed_original_ranks)} exit_codes={exit_codes} logs={log_dir}", flush=True)
         return 0
     finally:
         for handle in logs.values():

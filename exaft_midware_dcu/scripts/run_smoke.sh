@@ -11,7 +11,7 @@ count=1024
 
 midware_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$(cd "${midware_dir}/.." && pwd)"
-ftccl_home="${EXAFT_HOME:-${EXAFT_RCCL_HOME:-${repo_root}/custom-rccl-dtk-26.04/build}}"
+exaft_home="${EXAFT_HOME:-${EXAFT_RCCL_HOME:-${repo_root}/custom-rccl-dtk-26.04/build}}"
 env_file="${repo_root}/env.sh"
 
 usage() {
@@ -131,10 +131,10 @@ export EXAFT_DETECT_RUN_ID="smoke-$(date +%s)-$$"
 id_file="${sync_dir}/nccl_unique_id.bin"
 smoke_log="${sync_dir}/smoke.log"
 
-echo "FTCCL_MIDWARE_DCU_SMOKE hostfile=${hostfile} hosts=${host_count} slots_per_node=${slots_per_node} np=${total_np} map_by=ppr:${slots_per_node}:node bypass=${bypass} dead_rank=${dead_rank}"
-echo "FTCCL_MIDWARE_DCU_HOSTFILE_BEGIN"
+echo "EXAFT_MIDWARE_DCU_SMOKE hostfile=${hostfile} hosts=${host_count} slots_per_node=${slots_per_node} np=${total_np} map_by=ppr:${slots_per_node}:node bypass=${bypass} dead_rank=${dead_rank}"
+echo "EXAFT_MIDWARE_DCU_HOSTFILE_BEGIN"
 cat "${hostfile}"
-echo "FTCCL_MIDWARE_DCU_HOSTFILE_END"
+echo "EXAFT_MIDWARE_DCU_HOSTFILE_END"
 which mpirun
 mpirun --version | head -5
 
@@ -150,7 +150,7 @@ mpirun \
   bash -lc '
     source "'"${env_file}"'"
 
-    export LD_LIBRARY_PATH="'"${ftccl_home}"':'"${ftccl_home}"'/lib:'"${ftccl_home}"'/lib64:${LD_LIBRARY_PATH:-}"
+    export LD_LIBRARY_PATH="'"${exaft_home}"':'"${exaft_home}"'/lib:'"${exaft_home}"'/lib64:${LD_LIBRARY_PATH:-}"
     export LD_PRELOAD="'"${build_dir}"'/libexaft_midware.so"
     export NCCL_ALGO=Ring
     export NCCL_PROTO=SIMPLE
@@ -183,7 +183,7 @@ if [[ "${bypass}" == "1" ]]; then
 fi
 actual_passes=$(grep -cE '^SMOKE_PASS rank=[0-9]+ iter=2 ' "${smoke_log}" || true)
 if [[ "${mpirun_status}" -ne 0 || "${actual_passes}" -ne "${expected_passes}" ]]; then
-  echo "FTCCL_MIDDLEWARE_DCU_SMOKE_FAILED mpirun_status=${mpirun_status} expected_passes=${expected_passes} actual_passes=${actual_passes}" >&2
+  echo "EXAFT_MIDDLEWARE_DCU_SMOKE_FAILED mpirun_status=${mpirun_status} expected_passes=${expected_passes} actual_passes=${actual_passes}" >&2
   exit 1
 fi
-echo "FTCCL_MIDDLEWARE_DCU_SMOKE_PASS expected_passes=${expected_passes} actual_passes=${actual_passes}"
+echo "EXAFT_MIDDLEWARE_DCU_SMOKE_PASS expected_passes=${expected_passes} actual_passes=${actual_passes}"

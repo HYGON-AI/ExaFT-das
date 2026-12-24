@@ -26,7 +26,7 @@ def _env_int(name: str, default: int) -> int:
 def log(message: str, level: int = 1) -> None:
     if _env_int("EXAFT_PATCH_LOG_LEVEL", _env_int("EXAFT_LOG_LEVEL", 1)) >= level:
         rank = os.environ.get("RANK", "?")
-        print(f"[ftccl-python][rank {rank}] {message}", file=sys.stderr, flush=True)
+        print(f"[exaft-python][rank {rank}] {message}", file=sys.stderr, flush=True)
 
 
 @dataclass(frozen=True)
@@ -536,7 +536,7 @@ def ensure_hsdp_request_plan(
             "failed_ranks": list(choice.failed_ranks),
             "physical_failed_ranks": list(physical_failed_ranks),
             "survivors": list(active),
-            "canonicalized_by": "ftccl-hsdp-python",
+            "canonicalized_by": "exaft-hsdp-python",
             "logical_replica": choice.logical_replica,
             "requested_ranks": list(choice.requested_ranks),
             "closure_ranks": list(choice.closure_ranks),

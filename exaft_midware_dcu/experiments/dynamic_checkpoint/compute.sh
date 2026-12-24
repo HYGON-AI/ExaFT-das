@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ftccl=$1
+exaft=$1
 bridge=$2
 core=$3
 run=$4
@@ -59,7 +59,7 @@ if [[ -n ${NCCL_SOCKET_IFNAME:-} ]]; then
     network+=(--env NCCL_SOCKET_IFNAME)
 fi
 
-container="ftccl-verify-${SLURM_JOB_ID}-${SLURM_STEP_ID}-${SLURM_NODEID}"
+container="exaft-verify-${SLURM_JOB_ID}-${SLURM_STEP_ID}-${SLURM_NODEID}"
 trap 'docker stop -t 10 "$container" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 docker run --pull=never --rm --init --name "$container" --network host \
@@ -70,7 +70,7 @@ docker run --pull=never --rm --init --name "$container" --network host \
     --mount type=bind,src=/opt/hyhal,dst=/opt/hyhal,readonly \
     --mount "type=bind,src=$bridge,dst=/workspace/Megatron-bridge-das,readonly" \
     --mount "type=bind,src=$core,dst=/workspace/Megatron-bridge-das/3rdparty/Megatron-LM,readonly" \
-    --mount "type=bind,src=$ftccl,dst=/workspace/ExaFT,readonly" \
+    --mount "type=bind,src=$exaft,dst=/workspace/ExaFT,readonly" \
     --mount "type=bind,src=$here/../..,dst=/opt/validation,readonly" \
     --mount "type=bind,src=$middleware,dst=/opt/exaft/libexaft_midware.so,readonly" \
     --mount "type=bind,src=$run,dst=/bench" \

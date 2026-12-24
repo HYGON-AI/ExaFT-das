@@ -12,7 +12,7 @@ count=1024
 
 midware_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$(cd "${midware_dir}/.." && pwd)"
-ftccl_home="${EXAFT_HOME:-${EXAFT_RCCL_HOME:-${repo_root}/custom-rccl-dtk-26.04/build}}"
+exaft_home="${EXAFT_HOME:-${EXAFT_RCCL_HOME:-${repo_root}/custom-rccl-dtk-26.04/build}}"
 env_file="${repo_root}/env.sh"
 
 usage() {
@@ -188,7 +188,7 @@ for ((event = 1; event <= failure_events; ++event)); do
     echo "event ${event} leaves no survivors" >&2
     exit 1
   fi
-  echo "FTCCL_HSDP_REPLICA_PLAN generation=${event} replica_size=${replica_size} parent_world=${current_world} active_ranks=[${active_csv}] failed_ranks=[${normalized_group}] survivors=[${survivors}]"
+  echo "EXAFT_HSDP_REPLICA_PLAN generation=${event} replica_size=${replica_size} parent_world=${current_world} active_ranks=[${active_csv}] failed_ranks=[${normalized_group}] survivors=[${survivors}]"
   if [[ "${bypass}" == "1" ]]; then
     if [[ "${middleware_bypass}" == "1" ]]; then
       "${midware_dir}/scripts/exaft_bypassctl.py" \
@@ -210,7 +210,7 @@ done
 
 normalized_failed="${failed_ranks//;/|}"
 smoke_log="${sync_dir}/smoke.log"
-echo "FTCCL_HSDP_SMOKE hosts=${host_count} slots_per_node=${slots_per_node} np=${total_np} bypass=${bypass} events=${failure_events} replica_size=${replica_size} failed=${normalized_failed:-none}"
+echo "EXAFT_HSDP_SMOKE hosts=${host_count} slots_per_node=${slots_per_node} np=${total_np} bypass=${bypass} events=${failure_events} replica_size=${replica_size} failed=${normalized_failed:-none}"
 
 set +e
 mpirun \
@@ -223,7 +223,7 @@ mpirun \
   -np "${total_np}" \
   bash -lc '
     source "'"${env_file}"'"
-    export LD_LIBRARY_PATH="'"${ftccl_home}"':'"${ftccl_home}"'/lib:'"${ftccl_home}"'/lib64:${LD_LIBRARY_PATH:-}"
+    export LD_LIBRARY_PATH="'"${exaft_home}"':'"${exaft_home}"'/lib:'"${exaft_home}"'/lib64:${LD_LIBRARY_PATH:-}"
     export LD_PRELOAD="'"${build_dir}"'/libexaft_midware.so"
     export NCCL_ALGO=Ring
     export NCCL_PROTO=SIMPLE
@@ -248,8 +248,8 @@ set -e
 
 actual_passes=$(grep -cE "^HSDP_SMOKE_PASS rank=[0-9]+ iter=${failure_events} generation=${failure_events} " "${smoke_log}" || true)
 if [[ "${mpirun_status}" -ne 0 || "${actual_passes}" -ne "${expected_passes}" ]]; then
-  echo "FTCCL_HSDP_SMOKE_FAILED mpirun_status=${mpirun_status} expected_passes=${expected_passes} actual_passes=${actual_passes}" >&2
+  echo "EXAFT_HSDP_SMOKE_FAILED mpirun_status=${mpirun_status} expected_passes=${expected_passes} actual_passes=${actual_passes}" >&2
   exit 1
 fi
-echo "FTCCL_HSDP_CONTINUOUS_PASS events=${failure_events} replica_size=${replica_size} expected_passes=${expected_passes} actual_passes=${actual_passes}"
-echo "FTCCL_HSDP_SMOKE_SUITE_PASS expected_passes=${expected_passes} actual_passes=${actual_passes}"
+echo "EXAFT_HSDP_CONTINUOUS_PASS events=${failure_events} replica_size=${replica_size} expected_passes=${expected_passes} actual_passes=${actual_passes}"
+echo "EXAFT_HSDP_SMOKE_SUITE_PASS expected_passes=${expected_passes} actual_passes=${actual_passes}"

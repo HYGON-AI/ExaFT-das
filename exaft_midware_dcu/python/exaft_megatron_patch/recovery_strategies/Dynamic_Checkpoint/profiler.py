@@ -53,7 +53,7 @@ class _ExposureWriter:
         self.condition = Condition()
         self.pending = None
         self.finished = False
-        self.thread = Thread(target=self._run, name="ftccl-risk-exposure", daemon=True)
+        self.thread = Thread(target=self._run, name="exaft-risk-exposure", daemon=True)
         self.thread.start()
 
     def submit(self, exposure):

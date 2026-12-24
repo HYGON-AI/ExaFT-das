@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check native serialization and FTCCL readback with controlled input."""
+"""Check native serialization and ExaFT readback with controlled input."""
 
 from datetime import datetime, timedelta, timezone
 import hashlib

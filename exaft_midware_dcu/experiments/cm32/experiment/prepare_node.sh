@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One Slurm step and one container per host. Each FTCCL worker still has a separate agent.
+# One Slurm step and one container per host. Each ExaFT worker still has a separate agent.
 set -euo pipefail
 host=$1
 [[ "$host" != unassigned ]]
@@ -82,11 +82,11 @@ if [[ $# == 3 ]]; then
     exit 0
 fi
 [[ $(hostname -s) == "$host" && "$SLURM_STEP_GPUS" =~ ^(0-7|0,1,2,3,4,5,6,7)$ ]]
-container="ftccl-$(basename "$(dirname "$NK_ROOT")")-$(basename "$NK_ROOT")-$host"
+container="exaft-$(basename "$(dirname "$NK_ROOT")")-$(basename "$NK_ROOT")-$host"
 echo "$(date -Ins) host=$host phase=$4 job=$SLURM_JOB_ID step=$SLURM_STEP_ID DCU=$SLURM_STEP_GPUS"
 if [[ $4 == attach ]]; then
     [[ "$host" == "$WS_SPARE" && "$SLURM_JOB_ID" == "$EXAFT_JOB_ID" ]]
-    [[ "$(docker inspect --format '{{index .Config.Labels "ftccl.inner"}}' "$container")" == "$NK_ROOT" ]]
+    [[ "$(docker inspect --format '{{index .Config.Labels "exaft.inner"}}' "$container")" == "$NK_ROOT" ]]
     [[ "$(docker inspect --format '{{.Id}} {{.State.Pid}} {{.State.Running}}' "$container")" == "$(cat "$run_dir/ready-container")" ]]
     printf '{"host":"%s","job":"%s","step":"%s","ns":%s}\n' "$host" "$SLURM_JOB_ID" "$SLURM_STEP_ID" "$(date +%s%N)" > "$run_dir/attach.tmp"
     [[ -f "$NK_ROOT/attach.json" && ! -s "$NK_ROOT/attach.json" ]]
@@ -123,7 +123,7 @@ for i in "${devices[@]}"; do
     date +%s%N > "$dir/resource.ns"
 done
 docker run "${mode[@]}" --init --pull=never --network host --hostname "$host" --name "$container" \
-    --label "ftccl.inner=$NK_ROOT" --label "ftccl.original=$EXAFT_JOB_ID" --label "scnet.slurm-job=$host_job" --cpus=112 --memory=384g --shm-size=160g \
+    --label "exaft.inner=$NK_ROOT" --label "exaft.original=$EXAFT_JOB_ID" --label "scnet.slurm-job=$host_job" --cpus=112 --memory=384g --shm-size=160g \
     --user "0:$(id -g)" --group-add "$FT_DEVICE_GID" "${cards[@]}" \
     --mount "type=bind,src=$FT_HYHAL,dst=/opt/hyhal,readonly" \
     --mount "type=bind,src=$WS_BRIDGE,dst=/workspace/bridge,readonly" \

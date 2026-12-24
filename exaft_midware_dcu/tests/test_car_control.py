@@ -43,7 +43,7 @@ def fixture(root):
             bypass=dict(reconfigure_seconds=1, adapt_seconds=1),
             migration=dict(allocate_seconds=5, join_seconds=2, adapt_seconds=2,
                            bandwidth_bytes_per_second=5))
-    return plan, CostModel(dict(schema="ftccl.car.profile.v1", configurations=profiles))
+    return plan, CostModel(dict(schema="exaft.car.profile.v1", configurations=profiles))
 
 
 def test_decision_uses_latest_commit_and_expands_hsdp_replica(tmp_path):
@@ -99,7 +99,7 @@ def test_unavailable_or_mismatched_spare_excludes_restart_and_migration(tmp_path
     plan, model = fixture(tmp_path)
     migration.write_json(tmp_path / "resource.3.json", {"fingerprint": {}, "joinable": True})
     result = recovery_decision(tmp_path, plan, CostModel(dict(
-        schema="ftccl.car.profile.v1", configurations={})))
+        schema="exaft.car.profile.v1", configurations={})))
     assert result["strategy"] == "bypass"
     assert set(result["rejected"]) == {"checkpoint", "migration"}
     assert result["costs_seconds"] == {}

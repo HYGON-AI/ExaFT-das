@@ -320,7 +320,7 @@ def _install_hsdp_init_diagnostics() -> None:
         return
 
     original = ps.initialize_model_parallel
-    if getattr(original, "_ftccl_hsdp_init_diag", False):
+    if getattr(original, "_exaft_hsdp_init_diag", False):
         return
 
     @functools.wraps(original)
@@ -343,7 +343,7 @@ def _install_hsdp_init_diagnostics() -> None:
             state.log(f"failed to log HSDP initialize_model_parallel inputs: {exc!r}", level=0)
         return original(*args, **kwargs)
 
-    wrapped_initialize_model_parallel._ftccl_hsdp_init_diag = True
+    wrapped_initialize_model_parallel._exaft_hsdp_init_diag = True
     ps.initialize_model_parallel = wrapped_initialize_model_parallel
 
 

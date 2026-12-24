@@ -8,7 +8,7 @@ survivors="0,1,2,3,6,7"
 count=1024
 midware_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo_root="$(cd "${midware_dir}/.." && pwd)"
-ftccl_home="${EXAFT_HOME:-${repo_root}/exaft_lib/build}"
+exaft_home="${EXAFT_HOME:-${repo_root}/exaft_lib/build}"
 build_dir="${midware_dir}/build"
 sync_dir="${EXAFT_BYPASS_DIR:-/tmp/exaft_hsdp_bypass}"
 
@@ -54,7 +54,7 @@ else
   unset EXAFT_BYPASS_DEAD_RANK
 fi
 
-export LD_LIBRARY_PATH="${ftccl_home}/lib:${ftccl_home}/lib64:${LD_LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="${exaft_home}/lib:${exaft_home}/lib64:${LD_LIBRARY_PATH:-}"
 export LD_PRELOAD="${build_dir}/libexaft_midware.so"
 export NCCL_ALGO=RING
 export NCCL_PROTO=SIMPLE

@@ -1,4 +1,4 @@
-"""Runtime integration for Megatron training and the FTCCL launchers."""
+"""Runtime integration for Megatron training and the ExaFT launchers."""
 
 import os
 

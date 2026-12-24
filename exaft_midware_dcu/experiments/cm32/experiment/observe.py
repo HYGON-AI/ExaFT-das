@@ -30,10 +30,12 @@ def main():
     from megatron.core.optimizer import Adam
     from nvidia_resiliency_ext.checkpointing.async_ckpt import state_dict_saver
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dynamic_checkpoint"))
+    experiments = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(experiments / "dynamic_checkpoint"))
     from verify_case import state_digest
-    sys.path.insert(0, "/opt/ws7")
-    from capture import Capture
+    sys.path.insert(0, str(experiments / "cm32"))
+    from experiment.capture import Capture
+    from experiment.libraries import is_middleware, mapped_libraries
 
     def log(name, **data):
         generation_dir = Path(os.getenv("EXAFT_WORKER_DIR", root))
@@ -155,7 +157,7 @@ def main():
                         step=step, committed=source["step"], ns=time.time_ns()), once=True)
             if slot["host"] == os.environ["WS_PEER"]:
                 # Hold only B at this completed update. The host injector takes B DOWN.
-                # A stays in FTCCL's existing rejoin barrier, with no pending device collective.
+                # A stays in ExaFT's existing rejoin barrier, with no pending device collective.
                 log("await_node_down",step=step)
                 time.sleep(200)
                 raise TimeoutError("private Slurm did not fence this node")
@@ -173,15 +175,14 @@ def main():
         cfg = context.state.cfg.ddp
         fn = buffers.dist_reduce_scatter_func
         group = torch.distributed.get_process_group_ranks(parallel_state.get_data_parallel_group())
-        libs = sorted({s.split()[-1] for s in Path("/proc/self/maps").read_text().splitlines()
-                       if "libftccl" in s or "librccl.so" in s})
+        libs = mapped_libraries(Path("/proc/self/maps").read_text(), "librccl.so")
         flags = [cfg.average_in_collective,cfg.reduce_scatter_with_fp32_accumulation,cfg.grad_reduce_in_fp32]
         generation = int(os.environ["EXAFT_GENERATION"])
         log("config", flags=flags, dp=group, libraries=libs, impl=fn.__name__, host=slot["host"],
             rank=slot["rank"], device=slot["device"], generation=generation)
         assert flags == [False,os.environ["WS_ACCUM"]=="true",True] and cfg.use_distributed_optimizer
         assert len(group)==32 and any("librccl.so" in x for x in libs)
-        assert any("libftccl" in x for x in libs) == (os.environ["WS_CASE"]!="native")
+        assert any(is_middleware(path) for path in libs) == (os.environ["WS_CASE"]!="native")
         assert (fn.__name__ == "reduce_scatter_with_fp32_accumulation") == flags[1]
         def traced(out, inp, *a, **kw):
             capture.before_reduce(len(pending), inp, out)

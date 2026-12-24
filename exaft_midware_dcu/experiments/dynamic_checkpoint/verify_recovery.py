@@ -1,4 +1,4 @@
-"""Verify fault timing, FTCCL restart actions, full state and exact loss."""
+"""Verify fault timing, ExaFT restart actions, full state and exact loss."""
 
 import json
 from pathlib import Path

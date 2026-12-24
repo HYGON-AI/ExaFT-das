@@ -26,7 +26,7 @@ def write_atomic(path: Path, text: str) -> None:
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Run Megatron FTCCl real-rank-kill demo.")
+    parser = argparse.ArgumentParser(description="Run Megatron ExaFT real-rank-kill demo.")
     parser.add_argument("--np", type=int, default=8)
     parser.add_argument("--kill-rank", type=int, default=7)
     parser.add_argument("--pause-iter", type=int, default=1)
@@ -222,7 +222,7 @@ def main() -> int:
             raise RuntimeError(f"missing expected patterns {missing}; combined={combined}")
 
         print(
-            f"FTCCL_REAL_KILL_DEMO_PASS killed_rank={args.kill_rank} "
+            f"EXAFT_REAL_KILL_DEMO_PASS killed_rank={args.kill_rank} "
             f"victim_exit={victim_code} log_dir={log_dir} combined={combined}",
             flush=True,
         )

@@ -23,7 +23,7 @@ card=/dev/dri/${cards[0]##*/}
 [[ -c "$card" && -c /dev/dri/renderD128 ]]
 docker image inspect --format '{{.Id}}' "$WS_IMAGE"
 run_dir=${worker_dir%/*}
-container="ftccl-ws-$EXAFT_JOB_ID-$(basename "$run_dir")-$(basename "$worker_dir")"
+container="exaft-ws-$EXAFT_JOB_ID-$(basename "$run_dir")-$(basename "$worker_dir")"
 trap 'docker stop -t 5 "$container" >/dev/null 2>&1 || true' EXIT
 trap 'exit 143' TERM INT
 docker run --rm --init --pull=never --network host --hostname "$host" --name "$container" \

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Start an explicitly selected FTCCL Warm_Standby supervisor or its node agent."""
+"""Start an explicitly selected ExaFT Warm_Standby supervisor or its node agent."""
 
 import argparse
 import math

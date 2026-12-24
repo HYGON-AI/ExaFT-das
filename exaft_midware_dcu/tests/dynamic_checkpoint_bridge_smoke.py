@@ -1,4 +1,4 @@
-"""Exercise the verified Hygon Bridge recipe alone, through FTCCL, and on resume."""
+"""Exercise the verified Hygon Bridge recipe alone, through ExaFT, and on resume."""
 
 import importlib.metadata
 import json
@@ -85,8 +85,8 @@ def record_worker(entry, arguments):
             "pytorch": {"path": torch.__file__, "version": torch.__version__, "hip": torch.version.hip},
             "rccl_version": torch.cuda.nccl.version(),
             "libraries": libraries,
-            "ftccl_strategy": integration.__file__ if integration else None,
-            "legacy_ftccl_modules": [
+            "exaft_strategy": integration.__file__ if integration else None,
+            "legacy_exaft_modules": [
                 name for name in sys.modules if name.startswith((
                     "dcu_megatron", "exaft_megatron_patch.installer", "exaft_megatron_patch.runtime"
                 ))
@@ -101,7 +101,7 @@ def run_case(run_dir, interpreter, native_entry, recipe, label, steps, save_step
     case = run_dir / label
     case.mkdir()
     resume = label == "resume"
-    checkpoint_dir = (run_dir / "ftccl" if resume else case) / "checkpoints"
+    checkpoint_dir = (run_dir / "exaft" if resume else case) / "checkpoints"
     overrides = [
         "train.global_batch_size=4", "train.micro_batch_size=1", "model.seq_length=512",
         "dataset.seq_length=512", "dataset.num_workers=0", "model.cross_entropy_loss_fusion=false",
@@ -138,7 +138,7 @@ def run_case(run_dir, interpreter, native_entry, recipe, label, steps, save_step
         assert all(saved[name] for name in ("strategy_cpu_shm", "queue_cpu_shm", "worker_cpu_shm")), saved
     assert report["optimizer"].startswith("apex."), report["optimizer"]
     assert "D2H'd" in train_log and "shm tensors" in train_log, label
-    assert bool(report["ftccl_strategy"]) == (not native) and not report["legacy_ftccl_modules"], report
+    assert bool(report["exaft_strategy"]) == (not native) and not report["legacy_exaft_modules"], report
     latest = checkpoint_dir / f"iter_{steps:07d}"
     assert (latest / ".metadata").is_file() and list(latest.glob("*.distcp")), latest
     assert (latest / "train_state.pt").is_file(), latest
@@ -158,7 +158,7 @@ def main(run_dir, native_entry, recipe):
     interpreter.chmod(0o700)
     (run_dir / "empty.yaml").write_text("{}\n")
     native = run_case(run_dir, interpreter, native_entry, recipe, "native", 4, [2, 4])
-    integrated = run_case(run_dir, interpreter, native_entry, recipe, "ftccl", 4, [2, 4])
+    integrated = run_case(run_dir, interpreter, native_entry, recipe, "exaft", 4, [2, 4])
     resumed = run_case(run_dir, interpreter, native_entry, recipe, "resume", 6, [6])
     for integrated_case in (integrated, resumed):
         for dependency in ("bridge", "core", "nvrx", "pytorch", "rccl_version"):
@@ -167,10 +167,10 @@ def main(run_dir, native_entry, recipe):
         if os.environ.get("EXAFT_BRIDGE_MIDWARE_LIBRARY"):
             assert any(Path(path).name in MIDDLEWARE_NAMES for path in integrated_case["libraries"])
     write_json(run_dir / "result.json", {
-        "status": "PASS", "native_saved_steps": [2, 4], "ftccl_saved_steps": [2, 4],
-        "ftccl_resume_from": resumed["loads"][0], "ftccl_saved_after_resume": [6],
+        "status": "PASS", "native_saved_steps": [2, 4], "exaft_saved_steps": [2, 4],
+        "exaft_resume_from": resumed["loads"][0], "exaft_saved_after_resume": [6],
     })
-    print("FTCCL_DYNAMIC_CHECKPOINT_BRIDGE_SMOKE_PASS", flush=True)
+    print("EXAFT_DYNAMIC_CHECKPOINT_BRIDGE_SMOKE_PASS", flush=True)
 
 
 if __name__ == "__main__":

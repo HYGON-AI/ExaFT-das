@@ -51,7 +51,7 @@ set(EXAFT_DCU_RPATH
   "${ROCM_PATH}/lib64"
 )
 
-function(ftccl_dcu_target target)
+function(exaft_dcu_target target)
   target_include_directories(${target} PRIVATE
     "${RCCL_ROOT}/include"
     "${RCCL_ROOT}/include/rccl"
@@ -70,7 +70,7 @@ endfunction()
 add_library(exaft_midware SHARED
   src/exaft_midware.cpp
 )
-ftccl_dcu_target(exaft_midware)
+exaft_dcu_target(exaft_midware)
 target_link_libraries(exaft_midware PRIVATE dl pthread)
 set_target_properties(exaft_midware PROPERTIES
   OUTPUT_NAME "exaft_midware"
@@ -79,7 +79,7 @@ set_target_properties(exaft_midware PROPERTIES
 add_executable(exaft_allreduce_smoke
   tests/exaft_allreduce_smoke.cpp
 )
-ftccl_dcu_target(exaft_allreduce_smoke)
+exaft_dcu_target(exaft_allreduce_smoke)
 
 add_executable(exaft_hsdp_allreduce_smoke
   tests/exaft_hsdp_allreduce_smoke.cpp
@@ -88,5 +88,5 @@ set_source_files_properties(
   tests/exaft_hsdp_allreduce_smoke.cpp
   PROPERTIES COMPILE_FLAGS "-x hip"
 )
-ftccl_dcu_target(exaft_hsdp_allreduce_smoke)
+exaft_dcu_target(exaft_hsdp_allreduce_smoke)
 target_link_libraries(exaft_hsdp_allreduce_smoke PRIVATE MPI::MPI_CXX)

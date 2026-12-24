@@ -243,7 +243,7 @@ def run(args) -> None:
 
             result = supervise(root, plan, handles, launch, probe_resources, CostModel(car_profile),
                                args.timeout, no_fault=getattr(args, "no_fault", False))
-            print(f"FTCCL_CAR_PASS strategy={result.get('strategy', 'control')} logs={root}")
+            print(f"EXAFT_CAR_PASS strategy={result.get('strategy', 'control')} logs={root}")
             return
         wait_records(root, [f"snapshot.{r}.json" for r in range(plan.world_size)], handles, args.timeout)
         initial = [migration.read_json(root / f"worker.{p.rank}.{p.incarnation}.json") for p in plan.before]
@@ -258,7 +258,7 @@ def run(args) -> None:
                 "status": "PASS", "mode": "control", "world_size": plan.world_size,
                 "initial": initial, "complete": records("complete"),
             })
-            print(f"FTCCL_MIGRATION_CONTROL_PASS world_size={plan.world_size} logs={root}")
+            print(f"EXAFT_MIGRATION_CONTROL_PASS world_size={plan.world_size} logs={root}")
             return
         if config["fault_mode"]:
             wait_for_fault(root, plan, handles, args.timeout)
@@ -289,7 +289,7 @@ def run(args) -> None:
             "initial": initial, "final": final, "progress": progress,
             "fault_mode": config["fault_mode"],
         })
-        print(f"FTCCL_MIGRATION_PASS world_size={plan.world_size} logs={root}")
+        print(f"EXAFT_MIGRATION_PASS world_size={plan.world_size} logs={root}")
     finally:
         migration.write_json(root / "stop.json", {})
         for handle in handles.values():

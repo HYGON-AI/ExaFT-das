@@ -10,7 +10,7 @@
 | `nhc.txt` 与 `nhc.exit` | 已审查、受监督运行的 NHC stdout 和数字退出码，可省略 |
 | `captured_at.txt` | 采集完成的 Unix 时间，可省略 |
 
-可用 `hy-smi.exit`、`free.exit`、`scontrol.exit` 保存对应命令的退出码。NHC 必须有退出码 0 和一条明确的 `[CHECK RESULT]:`。节点健康依据原生解析器判定。采集时间使用本轮最晚的文件修改时间和完成时间，向上取整到秒。`TZ` 应与 FTCCL 配置的 Cluster Manager 时区一致。
+可用 `hy-smi.exit`、`free.exit`、`scontrol.exit` 保存对应命令的退出码。NHC 必须有退出码 0 和一条明确的 `[CHECK RESULT]:`。节点健康依据原生解析器判定。采集时间使用本轮最晚的文件修改时间和完成时间，向上取整到秒。`TZ` 应与 ExaFT 配置的 Cluster Manager 时区一致。
 
 ```bash
 TZ=Asia/Shanghai python3 publish_cluster_telemetry.py \

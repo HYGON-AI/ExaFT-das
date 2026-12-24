@@ -47,4 +47,4 @@ for pattern in "${required_patterns[@]}"; do
   fi
 done
 
-echo "FTCCL_MEGATRON_DEMO_PASS log=${log_file}"
+echo "EXAFT_MEGATRON_DEMO_PASS log=${log_file}"

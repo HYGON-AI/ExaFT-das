@@ -38,7 +38,7 @@ def complete_profile():
     bypass_id = configuration_id(BYPASS_TOPOLOGY)
     migration_id = configuration_id(MIGRATION_TOPOLOGY)
     return {
-        "schema": "ftccl.car.profile.v1",
+        "schema": "exaft.car.profile.v1",
         "configurations": {
             checkpoint_id: {
                 "topology": copy.deepcopy(CHECKPOINT_TOPOLOGY),
@@ -221,8 +221,15 @@ class CostModelTest(unittest.TestCase):
             20,
         )
 
+    def test_legacy_profile_is_exported_with_current_schema(self):
+        profile = complete_profile()
+        profile["schema"] = "ftccl.car.profile.v1"
+        migrated = CostModel(profile).to_dict()
+        self.assertEqual(migrated["schema"], "exaft.car.profile.v1")
+        self.assertEqual(migrated["configurations"], profile["configurations"])
+
     def test_observation_creates_only_the_exact_configuration_record(self):
-        model = CostModel({"schema": "ftccl.car.profile.v1", "configurations": {}})
+        model = CostModel({"schema": "exaft.car.profile.v1", "configurations": {}})
         model.observe_training(CHECKPOINT_TOPOLOGY, samples=100, seconds=4)
         model.observe_recovery(
             "checkpoint",
@@ -246,10 +253,10 @@ class CostModelTest(unittest.TestCase):
     def test_profile_rejects_malformed_schema_or_configuration_identity(self):
         malformed = [
             {},
-            {"schema": "ftccl.car.profile.v2", "configurations": {}},
-            {"schema": "ftccl.car.profile.v1", "configurations": []},
+            {"schema": "exaft.car.profile.v2", "configurations": {}},
+            {"schema": "exaft.car.profile.v1", "configurations": []},
             {
-                "schema": "ftccl.car.profile.v1",
+                "schema": "exaft.car.profile.v1",
                 "configurations": {
                     "wrong-id": {"topology": copy.deepcopy(CHECKPOINT_TOPOLOGY)}
                 },

@@ -122,7 +122,7 @@ class WarmJobManager(DistributedJobManager):
         if cmd == JobCommand.START_TRAINING:
             return super()._execute(cmd)
         if cmd != JobCommand.REPLACE_NODE or not self.state_machine.pending:
-            raise RuntimeError("Refusing generic stop or restart in the private FTCCL run")
+            raise RuntimeError("Refusing generic stop or restart in the private ExaFT run")
         fault = self.state_machine.pending
         failed, = fault["abnormal_nodes"]
         source = read(self.launcher.root / "committed.json")
@@ -134,7 +134,7 @@ class WarmJobManager(DistributedJobManager):
         if result != (True, True, [failed], [failed]):
             raise RuntimeError(f"Node pool rejected the failure: {result}")
         BlacklistManager.get_instance().report_fault(
-            failed, FaultType.MANUAL, description="Isolated FTCCL node-down injection")
+            failed, FaultType.MANUAL, description="Isolated ExaFT node-down injection")
         self.pool.apply_node_num_resources(self.nodes, self.slots)
         replacement = [self.spare if h == failed else h for h in self.hosts]
         if self.pool.running_nodes != replacement or self.pool.abnormal_nodes != [failed]:
@@ -144,7 +144,7 @@ class WarmJobManager(DistributedJobManager):
         if self.mode == "cold":
             self.allocation.reserve(self.spare)
         self.allocation.transfer(failed, self.spare, replacement)
-        self.note("FTCCL_REQUEST", new=self.spare, generation=1)
+        self.note("EXAFT_REQUEST", new=self.spare, generation=1)
         plan = self.launcher.recover(self.job_id, failed, self.spare, source)
         self.note("PLAN_EXECUTED", activate=plan["activate_ranks"], launch=plan["launch_ranks"], rejoin=plan["rejoin_ranks"])
         receipt = self.launcher.wait_for_progress(source, fault["step"])

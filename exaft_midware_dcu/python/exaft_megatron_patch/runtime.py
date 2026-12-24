@@ -379,7 +379,7 @@ def _validate_hsdp_topology(args) -> None:
 def _install_pp_fsdp_mesh_adapter() -> None:
     from megatron.core.distributed.fsdp import mcore_fsdp_adapter as fsdp_adapter
 
-    if getattr(fsdp_adapter, "_ftccl_hsdp_pp_mesh_adapter", False):
+    if getattr(fsdp_adapter, "_exaft_hsdp_pp_mesh_adapter", False):
         return
 
     original_hsdp = fsdp_adapter._get_hsdp_tp_mesh
@@ -473,11 +473,11 @@ def _install_pp_fsdp_mesh_adapter() -> None:
         )
         return mesh
 
-    fsdp_adapter._ftccl_hsdp_original_get_hsdp_tp_mesh = original_hsdp
-    fsdp_adapter._ftccl_hsdp_original_get_dp_tp_mesh = original_dp
+    fsdp_adapter._exaft_hsdp_original_get_hsdp_tp_mesh = original_hsdp
+    fsdp_adapter._exaft_hsdp_original_get_dp_tp_mesh = original_dp
     fsdp_adapter._get_hsdp_tp_mesh = hsdp_mesh
     fsdp_adapter._get_dp_tp_mesh = dp_mesh
-    fsdp_adapter._ftccl_hsdp_pp_mesh_adapter = True
+    fsdp_adapter._exaft_hsdp_pp_mesh_adapter = True
 
 
 def _find_fccl_library() -> str | None:
@@ -588,10 +588,10 @@ def _build_runtime_fccl_plans(
 def _bind_next_hsdp_collective() -> None:
     process = ctypes.CDLL(None)
     try:
-        bind = process.ftcclHsdpBindNextCollective
+        bind = process.exaftHsdpBindNextCollective
     except AttributeError as exc:
         raise RuntimeError(
-            "FTCCL middleware lacks ftcclHsdpBindNextCollective"
+            "ExaFT middleware lacks exaftHsdpBindNextCollective"
         ) from exc
     bind.argtypes = []
     bind.restype = ctypes.c_int
@@ -603,10 +603,10 @@ def _bind_next_hsdp_collective() -> None:
 def _reset_bound_hsdp_collectives() -> None:
     process = ctypes.CDLL(None)
     try:
-        reset = process.ftcclHsdpResetBoundCollectives
+        reset = process.exaftHsdpResetBoundCollectives
     except AttributeError as exc:
         raise RuntimeError(
-            "FTCCL middleware lacks ftcclHsdpResetBoundCollectives"
+            "ExaFT middleware lacks exaftHsdpResetBoundCollectives"
         ) from exc
     reset.argtypes = []
     reset.restype = ctypes.c_int
@@ -769,10 +769,10 @@ def _reset_interrupted_megatron_timers(training_module: Any) -> None:
 def _acknowledge_hsdp_recovery(generation: int) -> None:
     process = ctypes.CDLL(None)
     try:
-        acknowledge = process.ftcclHsdpAcknowledgeRecovery
+        acknowledge = process.exaftHsdpAcknowledgeRecovery
     except AttributeError as exc:
         raise RuntimeError(
-            "FTCCL middleware lacks ftcclHsdpAcknowledgeRecovery"
+            "ExaFT middleware lacks exaftHsdpAcknowledgeRecovery"
         ) from exc
     acknowledge.argtypes = [ctypes.c_int]
     acknowledge.restype = ctypes.c_int
@@ -1548,7 +1548,7 @@ def _train_with_hsdp_recovery(
         config.param_sync_func = None
         _reset_interrupted_megatron_timers(training)
         training.print_rank_0(
-            "[ftccl-hsdp] restarting Megatron train loop after recovery"
+            "[exaft-hsdp] restarting Megatron train loop after recovery"
         )
 
     while True:

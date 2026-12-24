@@ -8,7 +8,7 @@ from math import isfinite
 from .recovery_strategy import default_registry
 
 
-_SCHEMA = "ftccl.car.profile.v1"
+_SCHEMA = "exaft.car.profile.v1"
 
 
 def configuration_id(topology: dict) -> str:
@@ -48,7 +48,7 @@ class CostModel:
 
     def __init__(self, data: dict, *, registry=None):
         self.registry = default_registry() if registry is None else registry
-        if not isinstance(data, dict) or data.get("schema") != _SCHEMA:
+        if not isinstance(data, dict) or data.get("schema") not in (_SCHEMA, "ftccl.car.profile.v1"):
             raise ValueError(f"profile schema must be {_SCHEMA}")
         if set(data) != {"schema", "configurations"}:
             raise ValueError("profile must contain only schema and configurations")
@@ -57,6 +57,7 @@ class CostModel:
             raise ValueError("profile configurations must be a dictionary")
 
         self._data = copy.deepcopy(data)
+        self._data["schema"] = _SCHEMA
         for identifier, record in self._data["configurations"].items():
             self._validate_record(identifier, record)
 

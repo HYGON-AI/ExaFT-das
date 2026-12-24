@@ -471,7 +471,7 @@ def main() -> int:
                 f"logs={log_dir}"
             )
         print(
-            f"FTCCL_HSDP_REAL_KILL_PASS events={event_count} "
+            f"EXAFT_HSDP_REAL_KILL_PASS events={event_count} "
             f"killed={sorted(killed_original_ranks)} exit_codes={exit_codes} logs={log_dir}",
             flush=True,
         )

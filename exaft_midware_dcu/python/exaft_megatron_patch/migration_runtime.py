@@ -149,7 +149,7 @@ def install_migration_runtime(*, car_mode=False) -> None:
     if len(modules) != 1:
         raise RuntimeError("migration bootstrap needs validation for the installed DCU training adaptor")
     training = modules[0]
-    if getattr(training.pretrain, "_ftccl_migration", False):
+    if getattr(training.pretrain, "_exaft_migration", False):
         return
     root = Path(os.environ["EXAFT_MIGRATION_DIR"])
     plan = migration.MigrationPlan.from_dict(migration.read_json(root / "plan.json"))
@@ -407,7 +407,7 @@ def install_migration_runtime(*, car_mode=False) -> None:
             completed_iteration = car_decision["source_iteration"] if car_decision else plan.iteration
             os.environ["EXAFT_MIGRATION_GENERATION"] = str(generation)
 
-    pretrain._ftccl_migration = True
+    pretrain._exaft_migration = True
     training.setup_model_and_optimizer = setup
     training.post_training_step_callbacks = callback
     training.train_step = step

@@ -160,7 +160,7 @@ exaft_midware_dcu/build/libexaft_midware.so
 
 ### 4. 加载 ExaFT 环境
 
-沿用旧版启动脚本时，将其中的 `FTCCL_*` 环境变量更新为对应的 `EXAFT_*` 名称，并用当前源码重新编译中间件，使动态库读取新的变量名。
+沿用旧版启动脚本时，将环境变量更新为本文中的 `EXAFT_*` 名称，并用当前源码重新编译中间件。
 
 `env.sh` 为 `EXAFT_ROOT`、`MEGATRON_HOME`、`EXAFT_RCCL_HOME`、两个运行时
 动态库以及集合通信参数设置仓库内默认值。所有路径都可在加载前覆盖。
@@ -264,8 +264,8 @@ bash exaft_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --recovery-strategy checkpoint
 ```
 
-对照标记为 `FTCCL_HSDP_NO_KILL_PASS`，恢复成功标记为
-`FTCCL_HSDP_REAL_KILL_PASS`。保留各 rank 日志，并确认恢复后已成功执行优化器步。
+对照标记为 `EXAFT_HSDP_NO_KILL_PASS`，恢复成功标记为
+`EXAFT_HSDP_REAL_KILL_PASS`。保留各 rank 日志，并确认恢复后已成功执行优化器步。
 
 完整状态 checkpoint 测量需保存和恢复模型、优化器和 RNG 状态，并启用全并行
 checkpoint 保存。保存和加载任务应使用相同的模型、并行配置、checkpoint 路径和优化器配置。
@@ -287,7 +287,7 @@ bash exaft_midware_dcu/scripts/run_megatron_migration_e2e.sh \
 E2E 入口会先运行对照，再运行故障用例。成功标记为：
 
 ```text
-FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
+EXAFT_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
 ```
 
 使用 Slurm allocation 时，migration 会将最后一个已分配节点作为备用节点。
@@ -363,8 +363,8 @@ bash exaft_midware_dcu/scripts/run_hsdp_smoke.sh \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
-对应成功标记为 `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` 和
-`FTCCL_HSDP_SMOKE_SUITE_PASS`。
+对应成功标记为 `EXAFT_MIDDLEWARE_DCU_SMOKE_PASS` 和
+`EXAFT_HSDP_SMOKE_SUITE_PASS`。
 
 仓库回归测试位于 `exaft_midware_dcu/tests/`：
 

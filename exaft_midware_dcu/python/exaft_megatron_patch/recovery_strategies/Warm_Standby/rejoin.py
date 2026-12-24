@@ -1,4 +1,4 @@
-"""Interrupt only the old communication generation on an FTCCL rejoin ticket."""
+"""Interrupt only the old communication generation on an ExaFT rejoin ticket."""
 
 from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
@@ -42,13 +42,13 @@ def watch_training(resident, spec, train, ready):
         at_boundary.set()
         try:
             store = dist.distributed_c10d._get_default_store()
-            arrived = store.add("ftccl/updates", 1)
+            arrived = store.add("exaft/updates", 1)
             while arrived < iteration * spec["world"]:
                 if watcher.done():
                     watcher.result()
-                    raise RuntimeError("FTCCL rejoin at update boundary")
+                    raise RuntimeError("ExaFT rejoin at update boundary")
                 time.sleep(0.005)
-                arrived = int(store.get("ftccl/updates"))
+                arrived = int(store.get("exaft/updates"))
         finally:
             at_boundary.clear()
         return native_log(*args, **kwargs)

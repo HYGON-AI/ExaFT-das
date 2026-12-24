@@ -23,7 +23,7 @@ datatest_write_context() {
     echo "command=${command_text}"
     echo "SLURM_JOB_ID=${SLURM_JOB_ID:-}"
     echo "SLURM_JOB_NODELIST=${SLURM_JOB_NODELIST:-}"
-    env | sort | grep -E '^(FTCCL|FTCCl|SLURM|NCCL|RCCL|HSA|HIP|MASTER|MEGATRON|PYTHON|LD_LIBRARY_PATH|PATH)=' || true
+    env | sort | grep -E '^(EXAFT_[A-Za-z0-9_]+|SLURM|NCCL|RCCL|HSA|HIP|MASTER|MEGATRON|PYTHON|LD_LIBRARY_PATH|PATH)=' || true
   } > "${run_dir}/context.env"
 }
 

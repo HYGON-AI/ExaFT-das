@@ -126,7 +126,7 @@ T loadSym(T& slot, const char* name) {
   if (!slot) {
     slot = reinterpret_cast<T>(dlsym(RTLD_NEXT, name));
     if (!slot) {
-      fprintf(stderr, "[ftccl-midware] failed to resolve %s: %s\n", name, dlerror());
+      fprintf(stderr, "[exaft-midware] failed to resolve %s: %s\n", name, dlerror());
       abort();
     }
   }
@@ -211,7 +211,7 @@ void logf(int level, const char* fmt, ...) {
   if (logLevel() < level) return;
   va_list ap;
   va_start(ap, fmt);
-  fprintf(stderr, "[ftccl-midware] ");
+  fprintf(stderr, "[exaft-midware] ");
   vfprintf(stderr, fmt, ap);
   fprintf(stderr, "\n");
   va_end(ap);
@@ -692,7 +692,7 @@ void publishDetectorBypass(const CommState& st, int failedRank, const char* reas
   std::string reasonEscaped = detectionReasonJson(reason);
   const char* detectorName =
       strncmp(reason, "kernel-ccld-", strlen("kernel-ccld-")) == 0
-          ? "ftccl-kernel-ccld"
+          ? "exaft-kernel-ccld"
           : "ccld-host-preflight";
   std::string signature = op ? opSignature(*op) : "";
   std::string signatureEscaped = detectionReasonJson(signature.c_str());
@@ -704,7 +704,7 @@ void publishDetectorBypass(const CommState& st, int failedRank, const char* reas
   char req[4096];
   snprintf(req, sizeof(req),
            "{\n"
-           "  \"schema\": \"ftccl.bypass.v1\",\n"
+           "  \"schema\": \"exaft.bypass.v1\",\n"
            "  \"generation\": %d,\n"
            "  \"failed_rank\": %d,\n"
            "  \"world_size\": %d,\n"
@@ -810,7 +810,7 @@ ncclResult_t runCollectiveProbe(ncclComm_t comm, const PendingOp& op, const char
   char header[4096];
   snprintf(header, sizeof(header),
            "signature=%s\n"
-           "schema=ftccl.detect.v1\n"
+           "schema=exaft.detect.v1\n"
            "rank=%d\n"
            "comm_ordinal=%d\n"
            "seq=%llu\n"
@@ -1183,18 +1183,18 @@ bool deferOp(PendingOp op) {
 
 }  // namespace
 
-extern "C" int ftcclHsdpBindNextCollective() {
+extern "C" int exaftHsdpBindNextCollective() {
   tlsBindNextHsdpCollective = true;
   return 0;
 }
 
-extern "C" int ftcclHsdpResetBoundCollectives() {
+extern "C" int exaftHsdpResetBoundCollectives() {
   resetBoundHsdpCollectives();
   tlsBindNextHsdpCollective = false;
   return 0;
 }
 
-extern "C" int ftcclHsdpAcknowledgeRecovery(int generation) {
+extern "C" int exaftHsdpAcknowledgeRecovery(int generation) {
   if (generation <= 0) return -1;
   int acknowledged =
       gHsdpAcknowledgedGeneration.load(std::memory_order_acquire);

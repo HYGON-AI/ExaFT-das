@@ -108,7 +108,7 @@ class FcclActivationSourceTest(unittest.TestCase):
         self.assertIn("gHsdpInterruptGeneration", dispatch)
         self.assertIn("gHsdpAcknowledgedGeneration", dispatch)
         self.assertIn("return ncclSystemError", dispatch)
-        self.assertIn('extern "C" int ftcclHsdpAcknowledgeRecovery', source)
+        self.assertIn('extern "C" int exaftHsdpAcknowledgeRecovery', source)
 
     def test_pipeline_p2p_ops_share_hsdp_interrupt_and_group_replay(self):
         source = (ROOT / "src" / "exaft_midware.cu").read_text()
@@ -138,7 +138,7 @@ class FcclActivationSourceTest(unittest.TestCase):
         defer = source.index("deferOp(pending)", all_reduce)
         bind = source.index("bindNextHsdpCollective(comm)", all_reduce)
 
-        self.assertIn('extern "C" int ftcclHsdpBindNextCollective()', source)
+        self.assertIn('extern "C" int exaftHsdpBindNextCollective()', source)
         self.assertIn("thread_local bool tlsBindNextHsdpCollective", source)
         self.assertLess(bind, defer)
 
@@ -147,7 +147,7 @@ class FcclActivationSourceTest(unittest.TestCase):
 
         self.assertIn("std::vector<ncclComm_t> gHsdpBoundComms", source)
         self.assertIn("std::find(gHsdpBoundComms.begin()", source)
-        self.assertIn('extern "C" int ftcclHsdpResetBoundCollectives()', source)
+        self.assertIn('extern "C" int exaftHsdpResetBoundCollectives()', source)
         self.assertIn("gHsdpBoundComms.clear()", source)
 
     def test_hsdp_watcher_signals_every_bound_communicator_before_interrupt(self):

@@ -25,7 +25,7 @@ def test_car_worker_uses_adaptive_runtime_and_can_restart_survivor(tmp_path, mon
     migration.write_json(tmp_path / "plan.json", plan.to_dict())
     migration.write_json(tmp_path / "launch.json", dict(repo=str(tmp_path), python="python3",
         training_args=["--global-batch-size", "4"], master_addr="localhost", master_port=30620,
-        timeout=1, fault_mode=True, car_profile={"schema": "ftccl.car.profile.v1", "configurations": {}}))
+        timeout=1, fault_mode=True, car_profile={"schema": "exaft.car.profile.v1", "configurations": {}}))
     module = launcher()
     captured = {}
 

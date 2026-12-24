@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Worker entry point for an explicitly enabled FTCCL Dynamic_Checkpoint run."""
+"""Worker entry point for an explicitly enabled ExaFT Dynamic_Checkpoint run."""
 
 import argparse
 from pathlib import Path
@@ -15,7 +15,7 @@ def main() -> None:
     if not args.recipe.is_file():
         parser.error(f"Bridge recipe does not exist: {args.recipe}")
 
-    # Add FTCCL after Python startup so its legacy sitecustomize is not activated.
+    # Add ExaFT after Python startup so its legacy sitecustomize is not activated.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
     from exaft_megatron_patch.recovery_strategies.Dynamic_Checkpoint import run_bridge_recipe
 

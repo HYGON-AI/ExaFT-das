@@ -6,6 +6,7 @@ import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from cleanup import CASES, ROOT, SHARE, read
+from experiment.libraries import is_middleware
 
 
 def rows(path):
@@ -19,6 +20,8 @@ def export(case, bundle):
     assert done["removed"] and done["name"] == name and done["accum"] == CASES[name]
     assert not (SHARE / ("ckpt-" + name)).exists()
     control = {r["event"]: r for r in rows(case / "controller.jsonl")}
+    if "EXAFT_REQUEST" not in control and "FTCCL_REQUEST" in control:
+        control["EXAFT_REQUEST"] = control["FTCCL_REQUEST"]
     hosts = (case / "allowed.hosts").read_text().split()
     release = read(case / "released.json")
     assert not release["jobs"] and not release["steps"] and "COMPLETED" in control
@@ -35,7 +38,7 @@ def export(case, bundle):
                        source=control["REPLACEMENT"]["source_step"],
                        plan={k:len(plan[k]) for k in ("rejoin","activate","launch")})
         times = {k: control[k]["ns"] for k in
-                 ("NODE_DOWN", "REPLACEMENT", "FTCCL_REQUEST", "PLAN_EXECUTED", "RECOVERY_ACK")}
+                 ("NODE_DOWN", "REPLACEMENT", "EXAFT_REQUEST", "PLAN_EXECUTED", "RECOVERY_ACK")}
     rank_times, updates, configs = [], [], []
     for rank in range(256):
         for generation in range(1 + int(recovery)):
@@ -57,7 +60,7 @@ def export(case, bundle):
                 row["restore_ns"], = [e["ns"] for e in events if e["event"]=="RESTORED" and e["step"]==8]
             rank_times.append(row)
     summary["implementations"] = sorted(set(c["impl"] for c in configs))
-    summary["ftccl_records"] = sum(any("libftccl" in lib for lib in c["libraries"]) for c in configs)
+    summary["exaft_records"] = sum(any(is_middleware(lib) for lib in c["libraries"]) for c in configs)
     if recovery:
         replay = [r for r in rank_times if r["generation"]]
         assert len(replay) == 256
@@ -85,7 +88,7 @@ if __name__ == "__main__":
     with ZipFile(target.with_suffix(".tmp"),"w",compression=ZIP_DEFLATED) as out:
         for case in cases:
             print(json.dumps(export(case,out)),flush=True)
-        for source in ("round_report.py","precision.py","cleanup.py"):
+        for source in ("round_report.py","precision.py","cleanup.py","experiment/libraries.py"):
             out.write(source)
     target.with_suffix(".tmp").replace(target)
     print("EXPORTED",target.name,flush=True)

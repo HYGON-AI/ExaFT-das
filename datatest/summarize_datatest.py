@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Summarize FTCCl HSDP end-to-end datatest outputs."""
+"""Summarize ExaFT HSDP end-to-end datatest outputs."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ from typing import Any
 
 
 KEY_PATTERNS = {
-    "launch": re.compile(r"EXAFT_HSDP_E2E .*"),
-    "multinode": re.compile(r"FTCCL_MEGATRON_HSDP_MULTINODE .*"),
-    "pending_request": re.compile(r"FTCCL_HSDP_REPLICA_REQUEST_PENDING .*"),
+    "launch": re.compile(r"(?:EXAFT|FTCCL)_HSDP_E2E .*"),
+    "multinode": re.compile(r"(?:EXAFT|FTCCL)_MEGATRON_HSDP_MULTINODE .*"),
+    "pending_request": re.compile(r"(?:EXAFT|FTCCL)_HSDP_REPLICA_REQUEST_PENDING .*"),
     "ready_plan": re.compile(r"\[forward-recovery\] ready .*"),
     "armed": re.compile(r"generation=(?P<generation>\d+) armed .*sampled_delay=(?P<delay>[0-9.]+)s"),
     "kill": re.compile(r"generation=(?P<generation>\d+) kill_monotonic=(?P<time>[0-9.]+)"),

@@ -12,6 +12,8 @@ from unittest.mock import patch
 
 import torch
 
+from .libraries import mapped_libraries
+
 SOURCE = 206
 WATCH = (1, 9)
 
@@ -177,8 +179,7 @@ class Capture(ExitStack):
         tmp = target / "data.pt.part"
         torch.save(self.raw, tmp)
         tmp.rename(target / "data.pt")
-        libs = sorted({line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines()
-                       if any(x in line for x in ("libhipblas", "librocblas", "blas_trace.so", "libftccl"))})
+        libs = mapped_libraries(Path("/proc/self/maps").read_text(), "libhipblas", "librocblas", "blas_trace.so")
         meta = dict(**self.meta, step=step, hooks=self.hooks, events=self.events, tensors=manifest, libraries=libs,
                     bytes=(target / "data.pt").stat().st_size, write_start_ns=started, end_ns=time.time_ns())
         marker = target / "manifest.tmp"

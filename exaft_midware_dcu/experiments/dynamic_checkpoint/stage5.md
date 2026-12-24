@@ -4,7 +4,7 @@
 
 ## 启动
 
-在已配置 Megatron Bridge 和 FTCCL 中间件的计算环境执行。下例沿用 Bridge 的原生模型、数据和 Checkpoint 参数。多节点采用已有的 torchrun rendezvous 参数，各节点使用同一个恢复目录和 Profiler 目录。
+在已配置 Megatron Bridge 和 ExaFT 中间件的计算环境执行。下例沿用 Bridge 的原生模型、数据和 Checkpoint 参数。多节点采用已有的 torchrun rendezvous 参数，各节点使用同一个恢复目录和 Profiler 目录。
 
 ```bash
 export EXAFT_BRIDGE_MIDWARE_LIBRARY="/path/to/libexaft_midware.so"
@@ -21,7 +21,7 @@ python3 -u exaft_midware_dcu/scripts/run_megatron_bridge_dynamic_checkpoint_reco
   checkpoint.save_interval=2 checkpoint.most_recent_k=3
 ```
 
-工作进程经现有启动器把 FTCCL 库载入 `LD_PRELOAD`。恢复启动器需要本次运行新建的恢复目录。调度要求持久化 CPU SHM Checkpoint，并保留至少两份 Checkpoint 的容量。
+工作进程经现有启动器把 ExaFT 库载入 `LD_PRELOAD`。恢复启动器需要本次运行新建的恢复目录。调度要求持久化 CPU SHM Checkpoint，并保留至少两份 Checkpoint 的容量。
 
 ## 控制输入
 
@@ -31,8 +31,8 @@ python3 -u exaft_midware_dcu/scripts/run_megatron_bridge_dynamic_checkpoint_reco
 
 ## 保存与恢复
 
-- Bridge 在每步末尾的 `train.checkpoint_and_decide_exit` 内使用固定间隔取模。FTCCL 在此调用边界根据绝对步数开放原生保存分支，退出该调用后恢复原始配置。到期保存、Bridge 的强制保存和最后一步仍经原生 `save_checkpoint_and_time`，同一步的重复保存入口会被抑制。
-- 协调 Rank 通过独立、有超时的 Gloo 进程组分发计划。参与 Rank 核对 generation、已完成步数和上一版本，全部到达确认屏障后才在各自进程内生效。通信失败时由原有 FTCCL elastic 恢复启动器重建 worker group。
-- `DynamicCheckpointManager` 使用 Bridge 原生保存、加载和异步完成接口。原生全局提交之后，Rank 0 在该 Checkpoint 下原子写入 `ftccl_save_plan.json`，随后已有的恢复标记才指向该目录。计划来自该次保存触发时的状态，保存触发和后台写完两个事件均不会单独推进可恢复步数。恢复时优先使用原生已加载步数对应的计划。早期 Checkpoint 缺少计划时使用显式配置的初始间隔。
+- Bridge 在每步末尾的 `train.checkpoint_and_decide_exit` 内使用固定间隔取模。ExaFT 在此调用边界根据绝对步数开放原生保存分支，退出该调用后恢复原始配置。到期保存、Bridge 的强制保存和最后一步仍经原生 `save_checkpoint_and_time`，同一步的重复保存入口会被抑制。
+- 协调 Rank 通过独立、有超时的 Gloo 进程组分发计划。参与 Rank 核对 generation、已完成步数和上一版本，全部到达确认屏障后才在各自进程内生效。通信失败时由原有 ExaFT elastic 恢复启动器重建 worker group。
+- `DynamicCheckpointManager` 使用 Bridge 原生保存、加载和异步完成接口。原生全局提交之后，Rank 0 在该 Checkpoint 下原子写入 `exaft_save_plan.json`，随后已有的恢复标记才指向该目录。计划来自该次保存触发时的状态，保存触发和后台写完两个事件均不会单独推进可恢复步数。恢复时优先使用原生已加载步数对应的计划。早期 Checkpoint 缺少计划时使用显式配置的初始间隔。
 - 自动恢复时，各节点的启动器重新读取 Checkpoint 目录并打开原生元数据。动态模式同时检查计划文件。各节点都确认可读后，才启动新一代工作进程。`restarting.*.json` 中记录本节点文件可见性检查耗时。
 - 每个 Rank 的决定、保存触发和提交记录写入 `$EXAFT_DYNAMIC_PROFILE_DIR/controller/`。实验脚本 `run_stage5.sh` 由已分配的 Slurm 计算步骤调用。它记录训练命令、每步 Loss、原生 Checkpoint 事件、最终状态指纹及清理结果。

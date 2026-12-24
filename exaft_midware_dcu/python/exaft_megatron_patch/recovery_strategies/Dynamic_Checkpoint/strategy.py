@@ -45,7 +45,7 @@ def _generation_rendezvous():
 
     native_rendezvous = distributed_c10d.rendezvous
     attempt = generation()
-    prefix = f"ftccl-dynamic/{os.environ['TORCHELASTIC_RUN_ID']}/{attempt}"
+    prefix = f"exaft-dynamic/{os.environ['TORCHELASTIC_RUN_ID']}/{attempt}"
 
     def rendezvous(*args, **kwargs):
         # Elastic workers share the agent's TCPStore across process generations.

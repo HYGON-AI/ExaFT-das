@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 import sys
 
+from experiment.libraries import is_middleware
+
 STATE = ("model", "optimizer", "rng", "scheduler", "samples")
 
 
@@ -22,7 +24,7 @@ def records(case, rank, generation, strict):
         if ((cfg["rank"],cfg["generation"],cfg["host"],cfg["device"]) != (rank,generation,host,rank%8)
                 or cfg["flags"] != [False,CASES[case.name],True]
                 or cfg["dp"] != list(range(start,start+128,4))
-                or not any("libftccl" in lib for lib in cfg["libraries"])
+                or not any(is_middleware(lib) for lib in cfg["libraries"])
                 or not any("librccl.so" in lib for lib in cfg["libraries"])):
             raise ValueError(f"Unexpected placement or configuration in {path}")
     data = {}

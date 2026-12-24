@@ -14,7 +14,9 @@ from exaft_megatron_patch.recovery_strategies.Dynamic_Checkpoint.controller impo
     BridgeControl, ControlConfig, Controller, ProfileWindow, bridge_hooks, read_risk,
 )
 from exaft_megatron_patch.recovery_strategies.Dynamic_Checkpoint.cost_model import Candidate, Solution
-from exaft_megatron_patch.recovery_strategies.Dynamic_Checkpoint.recovery import PLAN_FILE, wait_for_checkpoint_files
+from exaft_megatron_patch.recovery_strategies.Dynamic_Checkpoint.recovery import (
+    PLAN_FILE, read_checkpoint_plan, wait_for_checkpoint_files,
+)
 from test_dynamic_checkpoint_cost_model import captured_events
 
 
@@ -226,6 +228,17 @@ class ControllerTest(unittest.TestCase):
             wait_for_checkpoint_files(directory, dynamic=False, timeout=0)
             with self.assertRaisesRegex(RuntimeError, "unreadable on"):
                 wait_for_checkpoint_files(directory, dynamic=True, timeout=0)
+
+    def test_checkpoint_accepts_legacy_plan_and_prefers_current_name(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            for name in (".metadata", "metadata.json", "train_state.pt"):
+                (directory / name).write_text("committed")
+            (directory / "ftccl_save_plan.json").write_text('{"checkpoint_step": 4}')
+            wait_for_checkpoint_files(directory, dynamic=True, timeout=0)
+            self.assertEqual(read_checkpoint_plan(directory), {"checkpoint_step": 4})
+            (directory / PLAN_FILE).write_text('{"checkpoint_step": 8}')
+            self.assertEqual(read_checkpoint_plan(directory), {"checkpoint_step": 8})
 
     def test_profile_cursor_bounds_history_and_keeps_partial_lines(self):
         with TemporaryDirectory() as directory:

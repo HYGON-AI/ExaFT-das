@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add opt-in FTCCL checkpoint recovery to an ordinary torchrun command."""
+"""Add opt-in ExaFT checkpoint recovery to an ordinary torchrun command."""
 
 import os
 from pathlib import Path

@@ -1,4 +1,4 @@
-"""FTCCL executes only a replacement authorized by Cluster Manager."""
+"""ExaFT executes only a replacement authorized by Cluster Manager."""
 from dataclasses import asdict
 import json
 from pathlib import Path
@@ -39,7 +39,7 @@ class WarmLauncher:
                 or args.prepare_script != str(Path(options["exec_path"]).resolve())
                 or args.lease_dir != root / "leases"
                 or args.spares != {r: (spare, workers[r][1]) for r in self.targets}):
-            raise ValueError("FTCCL must respect the manager's job and worker layout")
+            raise ValueError("ExaFT must respect the manager's job and worker layout")
         self.root.mkdir()
         self.root.chmod(0o2700)
         (self.root / "checkpoints").mkdir()

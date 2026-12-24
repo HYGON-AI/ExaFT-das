@@ -32,7 +32,7 @@ class Allocation:
     def verify_initial(self):
         verify_controller()
         if (self.job != env["NK_FIRST"] or self.job != env["SLURM_JOB_ID"]
-                or self.name != "ftccl-cm32" or socket.gethostname().split(".")[0] != A):
+                or self.name != "exaft-cm32" or socket.gethostname().split(".")[0] != A):
             raise RuntimeError("Wrong training allocation")
         self.start = field(require_job(self.job, self.name, TRAIN), "StartTime")
         self.check(TRAIN)

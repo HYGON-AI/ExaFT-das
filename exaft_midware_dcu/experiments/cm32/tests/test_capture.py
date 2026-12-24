@@ -1,4 +1,4 @@
-"""Run on CPU in the training image. No model, FTCCL, Slurm or DCU required."""
+"""Run on CPU in the training image. No model, ExaFT, Slurm or DCU required."""
 import hashlib
 import json
 import os

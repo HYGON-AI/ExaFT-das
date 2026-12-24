@@ -83,7 +83,7 @@ def _initialize(directory, spec):
     library = os.path.realpath(os.environ["EXAFT_BRIDGE_MIDWARE_LIBRARY"])
     mapped = {line.split()[-1] for line in Path("/proc/self/maps").read_text().splitlines()}
     if library not in mapped or not any("/librccl.so" in path for path in mapped):
-        raise RuntimeError("FTCCL middleware or RCCL missing from worker mappings")
+        raise RuntimeError("ExaFT middleware or RCCL missing from worker mappings")
     record(directory / "events.jsonl", "RUNTIME", pid=os.getpid(), middleware=library,
            slurm_step=os.getenv("SLURM_STEP_ID"), start_ticks=Path("/proc/self/stat").read_text().split()[21],
            bridge=megatron.bridge.__version__, core=megatron.core.__version__,
@@ -102,11 +102,11 @@ def _health(directory, spec, *, joined=False):
             if not stream.read(1):
                 raise RuntimeError(f"empty training input {path}")
     with tempfile.TemporaryFile(dir=directory.parent / "checkpoints") as check:
-        check.write(b"ftccl")
+        check.write(b"exaft")
         check.flush()
         os.fsync(check.fileno())
         check.seek(0)
-        if check.read() != b"ftccl":
+        if check.read() != b"exaft":
             raise OSError("checkpoint storage readback failed")
     with socket.create_connection(tuple(spec["control"]), timeout=3):
         pass

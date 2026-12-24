@@ -20,4 +20,5 @@ source ./env.sh
 python3 -B tests/entry.py
 python3 -B tests/test_committed_prefix.py
 python3 -B tests/test_portable.py
+python3 -B tests/test_middleware_evidence.py
 echo '离线校验通过。未启动 Slurm、Docker 或训练。'

@@ -1,4 +1,4 @@
-"""Exercise actual batch arguments, CM, rank placement and FTCCL planning offline."""
+"""Exercise actual batch arguments, CM, rank placement and ExaFT planning offline."""
 from pathlib import Path
 import os, sys, json, subprocess, tempfile
 from types import SimpleNamespace as NS

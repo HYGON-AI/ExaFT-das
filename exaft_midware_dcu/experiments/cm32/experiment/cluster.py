@@ -27,8 +27,8 @@ OUTER_DCUS = E.get("SLURM_STEP_GPUS", "")
 DCUS = "0,1,2,3,4,5,6,7"
 SELECT = "linear"
 FIRST_JOB = int(E["NK_FIRST"])
-NAME = "ftccl-cm32"
-CONTAINER = f"ftccl-{ROOT.parent.name}-{ROOT.name}-{HOST}"
+NAME = "exaft-cm32"
+CONTAINER = f"exaft-{ROOT.parent.name}-{ROOT.name}-{HOST}"
 
 
 def stamp():
@@ -176,7 +176,7 @@ def start_munge():
 
 
 def owned():
-    ids = checked("docker", "ps", "-aq", "--no-trunc", "--filter", "label=ftccl.inner="+str(ROOT))
+    ids = checked("docker", "ps", "-aq", "--no-trunc", "--filter", "label=exaft.inner="+str(ROOT))
     if not ids:
         return None
     cid, = ids.split()

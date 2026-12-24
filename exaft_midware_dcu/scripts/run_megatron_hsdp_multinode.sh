@@ -132,7 +132,7 @@ export EXAFT_FCCL_LIBRARY="${EXAFT_FCCL_LIBRARY:-${EXAFT_RCCL_HOME}/librccl.so}"
 export EXAFT_MIDWARE_LIBRARY="${EXAFT_MIDWARE_LIBRARY:-${midware_dir}/build/libexaft_midware.so}"
 export MEGATRON_HOME="${MEGATRON_HOME:-${EXAFT_ROOT}/Megatron-LM}"
 
-echo "FTCCL_MEGATRON_HSDP_MULTINODE job=${SLURM_JOB_ID:-manual} nodes=${SLURM_JOB_NODELIST:-hostfile} world=${world_size} instances=${instances} hostfile=${hostfile} run=${run_id}"
+echo "EXAFT_MEGATRON_HSDP_MULTINODE job=${SLURM_JOB_ID:-manual} nodes=${SLURM_JOB_NODELIST:-hostfile} world=${world_size} instances=${instances} hostfile=${hostfile} run=${run_id}"
 cat "${hostfile}"
 
 python3 "${runner}" \

@@ -20,7 +20,7 @@ from exaft_megatron_patch import state
 @pytest.fixture
 def clean_env(monkeypatch):
     for key in list(os.environ):
-        if key.startswith(("EXAFT_", "FTCCl_", "OMPI_")) or key in (
+        if key.startswith(("EXAFT_", "OMPI_")) or key in (
             "RANK", "LOCAL_RANK", "WORLD_SIZE", "HIP_VISIBLE_DEVICES",
             "CUDA_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "PYTHONPATH", "LD_PRELOAD",
         ):
@@ -115,7 +115,7 @@ def test_enabled_startup_finds_adapter_and_configured_megatron(clean_env, tmp_pa
 def test_source_helper_preserves_allocation_and_does_not_invent_model_settings(clean_env, tmp_path):
     env = dict(os.environ, EXAFT_ROOT=str(ROOT.parent),
                EXAFT_BACKEND_LIBRARY="/site/lib/librccl.so",
-               EXAFT_MIDWARE_LIBRARY="/site/lib/libftccl_midware.so",
+               EXAFT_MIDWARE_LIBRARY="/site/lib/libexaft_midware.so",
                EXAFT_BYPASS_DIR=str(tmp_path / "sync"),
                HIP_VISIBLE_DEVICES="6,2", NCCL_SOCKET_IFNAME="site-net")
     keys = ["EXAFT_FCCL_LIBRARY", "LD_PRELOAD", "HIP_VISIBLE_DEVICES",
@@ -126,7 +126,7 @@ def test_source_helper_preserves_allocation_and_does_not_invent_model_settings(c
     result = subprocess.run(["bash", "-c", command, "bash", str(ROOT / "scripts/megatron_env.sh")],
                             env=env, capture_output=True, check=True)
     values = result.stdout.decode().split("\0")[:-1]
-    assert values == ["/site/lib/librccl.so", "/site/lib/libftccl_midware.so", "6,2",
+    assert values == ["/site/lib/librccl.so", "/site/lib/libexaft_midware.so", "6,2",
                       "site-net", "", "", "", "", "", "", "1"]
 
 

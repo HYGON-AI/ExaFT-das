@@ -1,1 +1,1 @@
-"""Private Cluster Manager launch mode for FTCCL Warm Standby."""
+"""Private Cluster Manager launch mode for ExaFT Warm Standby."""
