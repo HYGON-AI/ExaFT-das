@@ -4,16 +4,18 @@
 
 ## Introduction
 
-FTCCL-das adapts [FTCCL](https://github.com/hpdss-group/FTCCL) from the Institute of
+FTCCL-das adapts [ExaFT](https://github.com/hpdss-group/ExaFT) from the Institute of
 Computing Technology, Chinese Academy of Sciences, for distributed training on Hygon HCU.
 When a rank fails, a job can restart from a checkpoint, continue with fewer replicas,
 or restore the failed rank on a spare device.
 
 [CCL-D](https://github.com/hpdss-group/CCL-D) detects and locates communication faults.
-FTCCL handles recovery. This repository supports Megatron-LM jobs under Slurm or
+ExaFT handles recovery. This repository supports Megatron-LM jobs under Slurm or
 OpenMPI and includes both HCU/RCCL and CUDA/NCCL implementations.
 
-[Requirements](#requirements) · [Installation](#installation) · [Usage](#integrating-ftccl-into-an-existing-training-job) · [Recovery validation](#recovery-validation) · [Upstream Attribution](#upstream-attribution) · [Third-Party Notices](#third-party-notices)
+[Requirements](#requirements) · [Installation](#installation) · [Usage](#integrating-exaft-into-an-existing-training-job) · [Recovery validation](#recovery-validation) · [Upstream Attribution](#upstream-attribution) · [Third-Party Notices](#third-party-notices)
+
+Upstream FTCCL is now ExaFT. Rebuild the middleware from this checkout and migrate `FTCCL_*` runtime variables in older launchers to `EXAFT_*`. Update the library path to `exaft_midware_hcu/build/libexaft_midware.so` and Python imports to `exaft_megatron_patch`. The RCCL build option `FTCCL_HCU` is unchanged.
 
 ## Features
 
@@ -21,7 +23,7 @@ OpenMPI and includes both HCU/RCCL and CUDA/NCCL implementations.
   with a smaller world size), and migration (restore the failed rank on a
   spare device), sharing one launch and validation workflow.
 - **Transparent integration** — the original scheduler allocation, device
-  binding, and Megatron command stay unchanged; FTCCL is enabled at the
+  binding, and Megatron command stay unchanged; ExaFT is enabled at the
   worker boundary through environment settings.
 - **Cost-aware adaptive recovery (CAR)** — an optional policy that selects
   among checkpoint, bypass, and migration using cost measurements from the
@@ -33,31 +35,31 @@ OpenMPI and includes both HCU/RCCL and CUDA/NCCL implementations.
 - **HCU/RCCL native** — a modified RCCL backend plus a HIP/RCCL interposer
   middleware; a CUDA/NCCL implementation is included as well.
 
-This branch includes [dynamic checkpointing](ftccl_midware_hcu/experiments/dynamic_checkpoint/), [warm standby](ftccl_midware_hcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](ftccl_midware_hcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
+This branch includes [dynamic checkpointing](exaft_midware_hcu/experiments/dynamic_checkpoint/), [warm standby](exaft_midware_hcu/experiments/warm_standby/) and the [32-node Cluster Manager experiment](exaft_midware_hcu/experiments/cm32/README.md). Use the experiment-specific Bridge and Core versions for CM32.
 
 ## Repository structure
 
 ```text
-FTCCL/
-├── custom-rccl-dtk-26.04/      RCCL backend with FTCCL extensions
-├── ftccl_midware_hcu/
+FTCCL-das/
+├── custom-rccl-dtk-26.04/      RCCL backend with ExaFT extensions
+├── exaft_midware_hcu/
 │   ├── src/                      HIP/RCCL native interposer
 │   ├── python/
 │   │   ├── hcu_megatron/         HCU Megatron compatibility layer
-│   │   └── ftccl_megatron_patch/  Recovery and CAR runtime
+│   │   └── exaft_megatron_patch/  Recovery and CAR runtime
 │   ├── scripts/                  Build, launch, recovery, and validation entries
 │   ├── tests/                    Runtime, protocol, and launcher tests
 │   └── experiments/              Recovery stress-matrix entry
 ├── datatest/                    Measurement and result-summary scripts
-├── ftccl_lib/                   CUDA/NCCL implementation
-├── ftccl_midware/               CUDA/NCCL middleware
-├── env.sh                       HCU repository paths and FTCCL runtime defaults
+├── exaft_lib/                   CUDA/NCCL implementation
+├── exaft_midware/               CUDA/NCCL middleware
+├── env.sh                       HCU repository paths and ExaFT runtime defaults
 ├── README.md
 └── README.zh-CN.md
 ```
 
 The HCU implementation consists of `custom-rccl-dtk-26.04/` and
-`ftccl_midware_hcu/`. Megatron-LM is an external dependency and is not vendored
+`exaft_midware_hcu/`. Megatron-LM is an external dependency and is not vendored
 in this repository. Generated `build/`, `runs/`, and result directories are
 ignored by Git.
 
@@ -76,22 +78,22 @@ installations are mutually compatible. The reference environment is:
 | Megatron | External HCU-compatible checkout based on Megatron Core 0.15.0 |
 
 Activate the platform-provided HCU/DTK, Python, MPI, and network environment
-before using FTCCL. Use the same absolute repository, library, and Python paths
+before using ExaFT. Use the same absolute repository, library, and Python paths
 on every worker node.
 
 ## Installation
 
-### 1. Check out FTCCL and Megatron-LM
+### 1. Check out ExaFT and Megatron-LM
 
 ```bash
 git clone https://github.com/HYGON-AI/FTCCL-das.git
 cd FTCCL-das
-export FTCCL_ROOT="$PWD"
+export EXAFT_ROOT="$PWD"
 
 # Use the HCU-compatible Megatron port for the target platform.
 git clone --branch core_v0.15.0 --depth 1 \
   https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
-export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
+export MEGATRON_HOME="$EXAFT_ROOT/Megatron-LM"
 ```
 
 The upstream tag is the source baseline. HCU execution requires a Megatron port
@@ -144,69 +146,69 @@ Build the HCU middleware against that backend:
 
 ```bash
 CXX="$(command -v hipcc)" cmake \
-  -S ftccl_midware_hcu \
-  -B ftccl_midware_hcu/build \
-  -DRCCL_ROOT="$FTCCL_ROOT/custom-rccl-dtk-26.04/build" \
+  -S exaft_midware_hcu \
+  -B exaft_midware_hcu/build \
+  -DRCCL_ROOT="$EXAFT_ROOT/custom-rccl-dtk-26.04/build" \
   -DHIP_PATH="$HIP_PATH" \
   -DROCM_PATH="$ROCM_PATH"
 
-cmake --build ftccl_midware_hcu/build -j "$(nproc)"
+cmake --build exaft_midware_hcu/build -j "$(nproc)"
 ```
 
 The required runtime libraries are:
 
 ```text
 custom-rccl-dtk-26.04/build/librccl.so
-ftccl_midware_hcu/build/libftccl_midware.so
+exaft_midware_hcu/build/libexaft_midware.so
 ```
 
-### 4. Load the FTCCL environment
+### 4. Load the ExaFT environment
 
-`env.sh` sets repository-local defaults for `FTCCL_ROOT`, `MEGATRON_HOME`,
-`FTCCL_RCCL_HOME`, the two runtime libraries, and the required collective
+`env.sh` sets repository-local defaults for `EXAFT_ROOT`, `MEGATRON_HOME`,
+`EXAFT_RCCL_HOME`, the two runtime libraries, and the required collective
 settings. Every path can be overridden before sourcing it.
 
 ```bash
 export MEGATRON_HOME=/absolute/path/to/megatron
 source env.sh
 
-test -r "$FTCCL_RCCL_HOME/librccl.so"
-test -r "$FTCCL_MIDWARE_LIBRARY"
+test -r "$EXAFT_RCCL_HOME/librccl.so"
+test -r "$EXAFT_MIDWARE_LIBRARY"
 ```
 
-The Python compatibility packages under `ftccl_midware_hcu/python/` are loaded
+The Python compatibility packages under `exaft_midware_hcu/python/` are loaded
 through `PYTHONPATH`; they do not require a separate native build.
 
-## Integrating FTCCL into an existing training job
+## Integrating ExaFT into an existing training job
 
 Keep the original scheduler allocation, device binding, network configuration,
-model arguments, and Megatron command. Add FTCCL at the worker boundary:
+model arguments, and Megatron command. Add ExaFT at the worker boundary:
 
 ```bash
-export FTCCL_ROOT=/absolute/path/to/FTCCL
+export EXAFT_ROOT=/absolute/path/to/FTCCL-das
 export MEGATRON_HOME=/absolute/path/to/megatron
-source "$FTCCL_ROOT/env.sh"
-export FTCCL_ENABLE=1
-source "$FTCCL_ROOT/ftccl_midware_hcu/scripts/megatron_env.sh"
+source "$EXAFT_ROOT/env.sh"
+export EXAFT_ENABLE=1
+source "$EXAFT_ROOT/exaft_midware_hcu/scripts/megatron_env.sh"
 
 exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
 ```
 
 Use the snippet in the worker script invoked by MPI or the scheduler. The
-helper exports the modified RCCL library, preloads the FTCCL middleware, adds
+helper exports the modified RCCL library, preloads the ExaFT middleware, adds
 the Python adapter, and enables the detector and recovery runtime. Set
-`FTCCL_ENABLE=0` for the matching run without the Python recovery adapter.
+`EXAFT_ENABLE=0` for the matching run without the Python recovery adapter.
 
 Each job should use an independent shared control directory:
 
 ```bash
-export FTCCL_BYPASS_DIR=/shared/path/to/this-job/ftccl-control
+export EXAFT_BYPASS_DIR=/shared/path/to/this-job/exaft-control
 ```
 
 ## Recovery validation
 
 Checkpoint, bypass, and migration validation entries are kept together under
-`ftccl_midware_hcu/scripts/`:
+`exaft_midware_hcu/scripts/`:
 
 | Recovery path | Demo | End-to-end validation |
 | --- | --- | --- |
@@ -227,25 +229,25 @@ a unique output directory:
 export MEGATRON_HOME=/absolute/path/to/megatron
 source env.sh
 export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
-export FTCCL_TRANSFORMER_IMPL=local
-export FTCCL_NORMALIZATION=RMSNorm
-export FTCCL_NO_PERSIST_LAYER_NORM=1
-export FTCCL_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS=1
-export FTCCL_GLOBAL_BATCH_SIZE=4
-export FTCCL_RUN_ROOT=/shared/path/to/ftccl-run
+export EXAFT_TRANSFORMER_IMPL=local
+export EXAFT_NORMALIZATION=RMSNorm
+export EXAFT_NO_PERSIST_LAYER_NORM=1
+export EXAFT_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS=1
+export EXAFT_GLOBAL_BATCH_SIZE=4
+export EXAFT_RUN_ROOT=/shared/path/to/exaft-run
 ```
 
 For an explicit allocation, create hostfiles from the resources already
 assigned to the job:
 
 ```bash
-export FTCCL_HOSTFILE=/path/to/training.hosts
-export FTCCL_MASTER_ADDR=<rank-0-host>
-export FTCCL_MASTER_PORT=<free-port>
+export EXAFT_HOSTFILE=/path/to/training.hosts
+export EXAFT_MASTER_ADDR=<rank-0-host>
+export EXAFT_MASTER_PORT=<free-port>
 ```
 
 Each non-comment hostfile line uses the OpenMPI form `host slots=N`. With
-Slurm, omit `FTCCL_HOSTFILE`; the launcher derives the training nodes from the
+Slurm, omit `EXAFT_HOSTFILE`; the launcher derives the training nodes from the
 active allocation.
 
 ### Checkpoint and bypass
@@ -255,23 +257,23 @@ size; `--inner 1` selects DP and larger values select HSDP for topology `1111`.
 
 ```bash
 # Uninterrupted control
-bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
+bash exaft_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode no-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # Bypass recovery
-bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
+bash exaft_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # Framework checkpoint recovery
-bash ftccl_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
+bash exaft_midware_hcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy checkpoint
 ```
 
-The control marker is `FTCCL_HSDP_NO_KILL_PASS`; a successful recovery run
-ends with `FTCCL_HSDP_REAL_KILL_PASS`. Preserve the per-rank logs and confirm a
+The control marker is `EXAFT_HSDP_NO_KILL_PASS`; a successful recovery run
+ends with `EXAFT_HSDP_REAL_KILL_PASS`. Preserve the per-rank logs and confirm a
 successful post-recovery optimizer step.
 
 For full-state checkpoint measurements, save and restore the model, optimizer,
@@ -285,12 +287,12 @@ Migration requires a spare placement that is outside the training allocation.
 For explicit hostfiles:
 
 ```bash
-export FTCCL_SPARE_HOSTFILE=/path/to/spare.hosts
-export FTCCL_MIGRATION_SPARE_DEVICE=0
-export FTCCL_HSDP_INSTANCES=2
-export FTCCL_MIGRATION_TRAIN_ITERS=12
+export EXAFT_SPARE_HOSTFILE=/path/to/spare.hosts
+export EXAFT_MIGRATION_SPARE_DEVICE=0
+export EXAFT_HSDP_INSTANCES=2
+export EXAFT_MIGRATION_TRAIN_ITERS=12
 
-bash ftccl_midware_hcu/scripts/run_megatron_migration_e2e.sh \
+bash exaft_midware_hcu/scripts/run_megatron_migration_e2e.sh \
   --failure-rank 3 --snapshot-iteration 3
 ```
 
@@ -298,22 +300,22 @@ The E2E entry runs a matched control followed by the fault case. Success is
 reported as:
 
 ```text
-FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
+EXAFT_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
 ```
 
 For a Slurm allocation, migration reserves the final allocated node as the
-spare. With explicit placement, `FTCCL_HOSTFILE` and
-`FTCCL_SPARE_HOSTFILE` describe the training and spare resources separately.
+spare. With explicit placement, `EXAFT_HOSTFILE` and
+`EXAFT_SPARE_HOSTFILE` describe the training and spare resources separately.
 
 ### Direct shared launcher
 
 The same allocation can be reused for direct validation:
 
 ```bash
-bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
+bash exaft_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy bypass --failure-events 1 --failure-replica random
 
-bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
+bash exaft_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate --failure-rank 3
 ```
 
@@ -321,12 +323,12 @@ The principal launcher variables are:
 
 | Variable | Purpose |
 | --- | --- |
-| `FTCCL_HOSTFILE` | Explicit training hostfile |
-| `FTCCL_SPARE_HOSTFILE` | Explicit migration spare hostfile |
-| `FTCCL_RUN_ROOT` | Shared logs, synchronization files, and results |
-| `FTCCL_MASTER_ADDR`, `FTCCL_MASTER_PORT` | Rank-0 rendezvous endpoint |
-| `FTCCL_HSDP_INSTANCES` | Number of optimizer replica groups |
-| `FTCCL_MIGRATION_SPARE_DEVICE` | Device used by the replacement rank |
+| `EXAFT_HOSTFILE` | Explicit training hostfile |
+| `EXAFT_SPARE_HOSTFILE` | Explicit migration spare hostfile |
+| `EXAFT_RUN_ROOT` | Shared logs, synchronization files, and results |
+| `EXAFT_MASTER_ADDR`, `EXAFT_MASTER_PORT` | Rank-0 rendezvous endpoint |
+| `EXAFT_HSDP_INSTANCES` | Number of optimizer replica groups |
+| `EXAFT_MIGRATION_SPARE_DEVICE` | Device used by the replacement rank |
 
 The Python demo entries expose the complete model, failure, and placement
 options through `--help`.
@@ -337,7 +339,7 @@ CAR is an optional middleware policy that selects checkpoint restart, bypass,
 or migration using measurements from the target workload:
 
 ```bash
-bash ftccl_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
+bash exaft_midware_hcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate \
   --car-profile /path/to/measured-car-profile.json
 ```
@@ -347,7 +349,7 @@ updated measurements in `car.profile.json`.
 
 ### Extensible recovery strategies
 
-Strategies live in `ftccl_midware_hcu/python/ftccl_megatron_patch/recovery_strategies/`,
+Strategies live in `exaft_midware_hcu/python/exaft_megatron_patch/recovery_strategies/`,
 with separate modules for checkpoint, bypass, and migration. Each implements
 `is_feasible(context)`, `estimate_cost(context)`, and `build_plan(context)`,
 returning `Feasibility`, `CostEstimate`, and `RecoveryPlan` respectively.
@@ -369,26 +371,26 @@ adapter support.
 Run collective-only checks independently of Megatron:
 
 ```bash
-bash ftccl_midware_hcu/scripts/run_smoke.sh \
-  --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_hcu/build" \
-  --sync-dir "$FTCCL_RUN_ROOT/dp-smoke"
+bash exaft_midware_hcu/scripts/run_smoke.sh \
+  --hostfile "$EXAFT_HOSTFILE" \
+  --build-dir "$EXAFT_ROOT/exaft_midware_hcu/build" \
+  --sync-dir "$EXAFT_RUN_ROOT/dp-smoke"
 
-bash ftccl_midware_hcu/scripts/run_hsdp_smoke.sh \
-  --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_hcu/build" \
-  --sync-dir "$FTCCL_RUN_ROOT/hsdp-smoke" \
+bash exaft_midware_hcu/scripts/run_hsdp_smoke.sh \
+  --hostfile "$EXAFT_HOSTFILE" \
+  --build-dir "$EXAFT_ROOT/exaft_midware_hcu/build" \
+  --sync-dir "$EXAFT_RUN_ROOT/hsdp-smoke" \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
-The acceptance markers are `FTCCL_MIDDLEWARE_HCU_SMOKE_PASS` and
-`FTCCL_HSDP_SMOKE_SUITE_PASS`.
+The acceptance markers are `EXAFT_MIDDLEWARE_HCU_SMOKE_PASS` and
+`EXAFT_HSDP_SMOKE_SUITE_PASS`.
 
-Repository regression tests are under `ftccl_midware_hcu/tests/`:
+Repository regression tests are under `exaft_midware_hcu/tests/`:
 
 ```bash
 source env.sh
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_hcu/tests
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q exaft_midware_hcu/tests
 ```
 
 ## Reproducing paper experiments
@@ -396,7 +398,7 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_hcu/tests
 Use matched model, topology, batch, optimizer, seed, allocation, and fault
 placement settings for every compared recovery method. Record:
 
-- the FTCCL and external Megatron commits;
+- the ExaFT and external Megatron commits;
 - HCU, DTK, PyTorch, RCCL, and MPI versions;
 - training and spare hostfiles, parallel topology, and model configuration;
 - the failure rank or replica and injection point;
@@ -417,39 +419,39 @@ For the RCCL installer, standalone tools and plugins, run `export FTCCL_HCU=ON` 
 The installer accepts `--gpu_targets` and the original option. HSL is a display label only.
 Keep existing RCCL topology files and configuration values.
 
-- Use `ftccl_midware_hcu/` and `hcu_megatron`. On a fresh Linux checkout, the optional local links below support older launchers. Keep existing directories intact.
-- Use `FTCCL_HCU_VISIBLE_DEVICES_ORDER`, `FTCCL_HCU_DISABLE_CUDA_FUSED_KERNELS` and `FTCCL_TEST_HCU`. The previous variable names remain fallbacks. Smoke-test parsers must accept the HCU markers listed above.
+- Use `exaft_midware_hcu/` and `hcu_megatron`. On a fresh Linux checkout, the optional local links below support older launchers. Keep existing directories intact.
+- Use `EXAFT_HCU_VISIBLE_DEVICES_ORDER`, `EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS` and `EXAFT_TEST_HCU`. The original ExaFT names for these three settings are accepted as fallbacks. The links below do not translate legacy FTCCL variables or library names. Smoke-test parsers must accept the HCU markers listed above.
 - Match Slurm resource names to your cluster. Set `FT_GRES_TYPE` to the resource and model prefix for warm standby and dynamic checkpoint stage 7. For CM32, include the count in `FT_GRES`.
 
 ```bash
-ln -sT ftccl_midware_hcu ftccl_midware_dcu
-ln -sT hcu_megatron ftccl_midware_hcu/python/dcu_megatron
+ln -sT exaft_midware_hcu exaft_midware_dcu
+ln -sT hcu_megatron exaft_midware_hcu/python/dcu_megatron
 ```
 
 ## Upstream Attribution
 
 This repository tracks a fixed upstream baseline.
 
-- **Upstream project**: FTCCL
-- **Upstream repository**: [https://github.com/hpdss-group/FTCCL.git](https://github.com/hpdss-group/FTCCL)
-- **Upstream branch**: [`practice`](https://github.com/hpdss-group/FTCCL/tree/practice)
+- **Upstream project**: ExaFT
+- **Upstream repository**: [https://github.com/hpdss-group/ExaFT.git](https://github.com/hpdss-group/ExaFT)
+- **Upstream branch**: [`main`](https://github.com/hpdss-group/ExaFT/tree/main)
 - **Upstream tag**: None (pinned by commit)
-- **Upstream commit**: [`8ab0d165358acd25efb57668b1302e0af48a4d13`](https://github.com/hpdss-group/FTCCL/commit/8ab0d165358acd25efb57668b1302e0af48a4d13)
-- **Upstream license**: [BSD-3-Clause](https://github.com/hpdss-group/FTCCL/blob/8ab0d165358acd25efb57668b1302e0af48a4d13/LICENSE)
+- **Upstream commit**: [`79162aa4a3ff45fefdb04353d914ba6e1e5b77c5`](https://github.com/hpdss-group/ExaFT/commit/79162aa4a3ff45fefdb04353d914ba6e1e5b77c5)
+- **Upstream license**: [BSD-3-Clause](https://github.com/hpdss-group/ExaFT/blob/79162aa4a3ff45fefdb04353d914ba6e1e5b77c5/LICENSE)
 
 **Modified by Hygon Information Technology Co., Ltd.** Hygon changes cover HCU
 middleware entry points, training and recovery scripts, RCCL diagnostics and
-build configuration. The original FTCCL copyright notices and license terms
+build configuration. The original ExaFT copyright notices and license terms
 are retained.
 
 ## License
 
-FTCCL and Hygon's adaptations of FTCCL are licensed under [BSD-3-Clause](./LICENSE).
+ExaFT and Hygon's adaptations of ExaFT are licensed under [BSD-3-Clause](./LICENSE).
 Third-party components retain their own license terms.
 
 ## Third-Party Notices
 
 This repository includes modified [RCCL](./custom-rccl-dtk-26.04/LICENSE.txt)
-and [NCCL](./ftccl_lib/LICENSE.txt) sources. Megatron-LM, Megatron Bridge and
+and [NCCL](./exaft_lib/LICENSE.txt) sources. Megatron-LM, Megatron Bridge and
 Cluster Manager are separate dependencies. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)
 for component sources, licenses and copyright notices.

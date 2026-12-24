@@ -27,11 +27,11 @@ examples/**/allreduce_device_api
 exp/survivor_collective_ring/runs
 exp/survivor_collective_ring/bin
 
-ftccl_lib/build*
-ftccl_midware/build*
+exaft_lib/build*
+exaft_midware/build*
 
 custom-rccl-dtk-26.04/build*
-ftccl_midware_hcu/build*
+exaft_midware_hcu/build*
 
 # External dependency and generated experiment artifacts
 /Megatron-LM/
@@ -39,10 +39,10 @@ ftccl_midware_hcu/build*
 /runs/
 /test/
 /datatest/result/
-/ftccl_lib/exp/survivor_collective_ring/runs/
+/exaft_lib/exp/survivor_collective_ring/runs/
 __pycache__/
 *.py[cod]
 
 # Optional local links for pre-migration launchers
-/ftccl_midware_dcu
-/ftccl_midware_hcu/python/dcu_megatron
+/exaft_midware_dcu
+/exaft_midware_hcu/python/dcu_megatron
