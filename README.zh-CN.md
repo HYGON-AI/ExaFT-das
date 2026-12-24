@@ -42,23 +42,23 @@ DP 和 HSDP 共用同一套启动与恢复实现。框架 checkpoint、bypass �
 ```text
 ExaFT/
 ├── custom-rccl-dtk-26.04/      带 ExaFT 扩展的 RCCL 后端
-├── ftccl_midware_dcu/
+├── exaft_midware_dcu/
 │   ├── src/                      HIP/RCCL 原生拦截层
 │   ├── python/
 │   │   ├── dcu_megatron/         DCU Megatron 兼容层
-│   │   └── ftccl_megatron_patch/  恢复与 CAR 运行时
+│   │   └── exaft_megatron_patch/  恢复与 CAR 运行时
 │   ├── scripts/                  编译、启动、恢复与验证入口
 │   ├── tests/                    运行时、协议和启动器测试
 │   └── experiments/              恢复压力矩阵入口
 ├── datatest/                    测量与结果汇总脚本
-├── ftccl_lib/                   CUDA/NCCL 实现
-├── ftccl_midware/               CUDA/NCCL 中间层
+├── exaft_lib/                   CUDA/NCCL 实现
+├── exaft_midware/               CUDA/NCCL 中间层
 ├── env.sh                       DCU 仓库路径和 ExaFT 运行默认值
 ├── README.md
 └── README.zh-CN.md
 ```
 
-DCU 实现由 `custom-rccl-dtk-26.04/` 和 `ftccl_midware_dcu/` 组成。
+DCU 实现由 `custom-rccl-dtk-26.04/` 和 `exaft_midware_dcu/` 组成。
 Megatron-LM 是外部依赖，不包含在本仓库中。Git 会忽略生成的 `build/`、
 `runs/` 和结果目录。
 
@@ -86,12 +86,12 @@ DCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 ```bash
 git clone https://github.com/hpdss-group/FTCCL.git ExaFT
 cd ExaFT
-export FTCCL_ROOT="$PWD"
+export EXAFT_ROOT="$PWD"
 
 # 实际运行时请使用与目标平台匹配的 DCU Megatron 版本。
 git clone --branch core_v0.15.0 --depth 1 \
   https://github.com/NVIDIA/Megatron-LM.git Megatron-LM
-export MEGATRON_HOME="$FTCCL_ROOT/Megatron-LM"
+export MEGATRON_HOME="$EXAFT_ROOT/Megatron-LM"
 ```
 
 上游 tag 是源码基线。DCU 执行需要与所选 DTK/PyTorch 软件栈匹配的
@@ -142,36 +142,38 @@ cmake --build custom-rccl-dtk-26.04/build -j "$(nproc)"
 
 ```bash
 CXX="$(command -v hipcc)" cmake \
-  -S ftccl_midware_dcu \
-  -B ftccl_midware_dcu/build \
-  -DRCCL_ROOT="$FTCCL_ROOT/custom-rccl-dtk-26.04/build" \
+  -S exaft_midware_dcu \
+  -B exaft_midware_dcu/build \
+  -DRCCL_ROOT="$EXAFT_ROOT/custom-rccl-dtk-26.04/build" \
   -DHIP_PATH="$HIP_PATH" \
   -DROCM_PATH="$ROCM_PATH"
 
-cmake --build ftccl_midware_dcu/build -j "$(nproc)"
+cmake --build exaft_midware_dcu/build -j "$(nproc)"
 ```
 
 运行所需的动态库为：
 
 ```text
 custom-rccl-dtk-26.04/build/librccl.so
-ftccl_midware_dcu/build/libexaft_midware.so
+exaft_midware_dcu/build/libexaft_midware.so
 ```
 
 ### 4. 加载 ExaFT 环境
 
-`env.sh` 为 `FTCCL_ROOT`、`MEGATRON_HOME`、`FTCCL_RCCL_HOME`、两个运行时
+沿用旧版启动脚本时，将其中的 `FTCCL_*` 环境变量更新为对应的 `EXAFT_*` 名称，并用当前源码重新编译中间件，使动态库读取新的变量名。
+
+`env.sh` 为 `EXAFT_ROOT`、`MEGATRON_HOME`、`EXAFT_RCCL_HOME`、两个运行时
 动态库以及集合通信参数设置仓库内默认值。所有路径都可在加载前覆盖。
 
 ```bash
 export MEGATRON_HOME=/absolute/path/to/dcu-megatron
 source env.sh
 
-test -r "$FTCCL_RCCL_HOME/librccl.so"
-test -r "$FTCCL_MIDWARE_LIBRARY"
+test -r "$EXAFT_RCCL_HOME/librccl.so"
+test -r "$EXAFT_MIDWARE_LIBRARY"
 ```
 
-`ftccl_midware_dcu/python/` 下的 Python 兼容包通过 `PYTHONPATH` 加载，
+`exaft_midware_dcu/python/` 下的 Python 兼容包通过 `PYTHONPATH` 加载，
 不需要单独编译原生扩展。
 
 ## 接入现有训练任务
@@ -180,29 +182,29 @@ test -r "$FTCCL_MIDWARE_LIBRARY"
 在 worker 启动边界加入 ExaFT：
 
 ```bash
-export FTCCL_ROOT=/absolute/path/to/ExaFT
+export EXAFT_ROOT=/absolute/path/to/ExaFT
 export MEGATRON_HOME=/absolute/path/to/dcu-megatron
-source "$FTCCL_ROOT/env.sh"
-export FTCCL_ENABLE=1
-source "$FTCCL_ROOT/ftccl_midware_dcu/scripts/megatron_env.sh"
+source "$EXAFT_ROOT/env.sh"
+export EXAFT_ENABLE=1
+source "$EXAFT_ROOT/exaft_midware_dcu/scripts/megatron_env.sh"
 
 exec python3 "$MEGATRON_HOME/pretrain_gpt.py" "$@"
 ```
 
 将上述片段放入 MPI 或调度器启动的 worker 脚本。辅助脚本会选择修改后的
 RCCL 库、预加载 ExaFT middleware、加入 Python 适配层，并启用检测和恢复运行时。
-配套的无 Python 恢复适配器运行可设置 `FTCCL_ENABLE=0`。
+配套的无 Python 恢复适配器运行可设置 `EXAFT_ENABLE=0`。
 
 每个作业应使用独立的共享控制目录：
 
 ```bash
-export FTCCL_BYPASS_DIR=/shared/path/to/this-job/ftccl-control
+export EXAFT_BYPASS_DIR=/shared/path/to/this-job/exaft-control
 ```
 
 ## 恢复验证
 
 Checkpoint、bypass 和 migration 的验证入口集中在
-`ftccl_midware_dcu/scripts/` 下：
+`exaft_midware_dcu/scripts/` 下：
 
 | 恢复路径 | Demo | 端到端验证 |
 | --- | --- | --- |
@@ -221,24 +223,24 @@ Checkpoint、bypass 和 migration 的验证入口集中在
 export MEGATRON_HOME=/absolute/path/to/dcu-megatron
 source env.sh
 export MEGATRON_SKIP_UNIFIED_MEMORY_BUILD=1
-export FTCCL_TRANSFORMER_IMPL=local
-export FTCCL_NORMALIZATION=RMSNorm
-export FTCCL_NO_PERSIST_LAYER_NORM=1
-export FTCCL_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS=1
-export FTCCL_GLOBAL_BATCH_SIZE=4
-export FTCCL_RUN_ROOT=/shared/path/to/ftccl-run
+export EXAFT_TRANSFORMER_IMPL=local
+export EXAFT_NORMALIZATION=RMSNorm
+export EXAFT_NO_PERSIST_LAYER_NORM=1
+export EXAFT_UNTIE_EMBEDDINGS_AND_OUTPUT_WEIGHTS=1
+export EXAFT_GLOBAL_BATCH_SIZE=4
+export EXAFT_RUN_ROOT=/shared/path/to/exaft-run
 ```
 
 显式分配资源时，用已经分配给作业的节点生成 hostfile：
 
 ```bash
-export FTCCL_HOSTFILE=/path/to/training.hosts
-export FTCCL_MASTER_ADDR=<rank-0-host>
-export FTCCL_MASTER_PORT=<free-port>
+export EXAFT_HOSTFILE=/path/to/training.hosts
+export EXAFT_MASTER_ADDR=<rank-0-host>
+export EXAFT_MASTER_PORT=<free-port>
 ```
 
 hostfile 中每个非注释行使用 OpenMPI 格式 `host slots=N`。使用 Slurm 时省略
-`FTCCL_HOSTFILE`，启动器会从当前 allocation 中获取训练节点。
+`EXAFT_HOSTFILE`，启动器会从当前 allocation 中获取训练节点。
 
 ### Checkpoint 和 Bypass
 
@@ -247,17 +249,17 @@ hostfile 中每个非注释行使用 OpenMPI 格式 `host slots=N`。使用 Slur
 
 ```bash
 # 无故障对照
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash exaft_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode no-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # Bypass 恢复
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash exaft_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy bypass
 
 # 框架 Checkpoint 恢复
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
+bash exaft_midware_dcu/scripts/run_megatron_hsdp_e2e.sh \
   --mode real-kill --topology 1111 --inner 2 \
   --recovery-strategy checkpoint
 ```
@@ -273,12 +275,12 @@ checkpoint 保存。保存和加载任务应使用相同的模型、并行配置
 Migration 需要位于训练资源之外的备用位置。使用显式 hostfile 时：
 
 ```bash
-export FTCCL_SPARE_HOSTFILE=/path/to/spare.hosts
-export FTCCL_MIGRATION_SPARE_DEVICE=0
-export FTCCL_HSDP_INSTANCES=2
-export FTCCL_MIGRATION_TRAIN_ITERS=12
+export EXAFT_SPARE_HOSTFILE=/path/to/spare.hosts
+export EXAFT_MIGRATION_SPARE_DEVICE=0
+export EXAFT_HSDP_INSTANCES=2
+export EXAFT_MIGRATION_TRAIN_ITERS=12
 
-bash ftccl_midware_dcu/scripts/run_megatron_migration_e2e.sh \
+bash exaft_midware_dcu/scripts/run_megatron_migration_e2e.sh \
   --failure-rank 3 --snapshot-iteration 3
 ```
 
@@ -289,17 +291,17 @@ FTCCL_MIGRATION_E2E_PASS exact_state=1 exact_rank_local_losses=1
 ```
 
 使用 Slurm allocation 时，migration 会将最后一个已分配节点作为备用节点。
-显式分配时，`FTCCL_HOSTFILE` 和 `FTCCL_SPARE_HOSTFILE` 分别描述训练与备用资源。
+显式分配时，`EXAFT_HOSTFILE` 和 `EXAFT_SPARE_HOSTFILE` 分别描述训练与备用资源。
 
 ### 直接使用共用启动器
 
 同一 allocation 可直接复用于不同恢复路径：
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash exaft_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy bypass --failure-events 1 --failure-replica random
 
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash exaft_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate --failure-rank 3
 ```
 
@@ -307,12 +309,12 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
 
 | 变量 | 作用 |
 | --- | --- |
-| `FTCCL_HOSTFILE` | 显式训练 hostfile |
-| `FTCCL_SPARE_HOSTFILE` | 显式 migration 备用 hostfile |
-| `FTCCL_RUN_ROOT` | 共享日志、同步文件和结果目录 |
-| `FTCCL_MASTER_ADDR`, `FTCCL_MASTER_PORT` | rank 0 rendezvous 端点 |
-| `FTCCL_HSDP_INSTANCES` | 优化器副本组数量 |
-| `FTCCL_MIGRATION_SPARE_DEVICE` | 替代 rank 使用的设备 |
+| `EXAFT_HOSTFILE` | 显式训练 hostfile |
+| `EXAFT_SPARE_HOSTFILE` | 显式 migration 备用 hostfile |
+| `EXAFT_RUN_ROOT` | 共享日志、同步文件和结果目录 |
+| `EXAFT_MASTER_ADDR`, `EXAFT_MASTER_PORT` | rank 0 rendezvous 端点 |
+| `EXAFT_HSDP_INSTANCES` | 优化器副本组数量 |
+| `EXAFT_MIGRATION_SPARE_DEVICE` | 替代 rank 使用的设备 |
 
 Python demo 入口可通过 `--help` 查看完整的模型、故障和节点放置参数。
 
@@ -322,7 +324,7 @@ CAR 是可选的 middleware 策略，根据目标工作负载的实测数据，�
 bypass 和 migration 之间选择：
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
+bash exaft_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
   --recovery-strategy migrate \
   --car-profile /path/to/measured-car-profile.json
 ```
@@ -331,7 +333,7 @@ bash ftccl_midware_dcu/scripts/run_megatron_hsdp_multinode.sh \
 
 ### 可扩展恢复策略
 
-策略位于 `ftccl_midware_dcu/python/ftccl_megatron_patch/recovery_strategies/`，
+策略位于 `exaft_midware_dcu/python/exaft_megatron_patch/recovery_strategies/`，
 checkpoint、bypass 和 migration 分别使用独立模块。每种策略实现
 `is_feasible(context)`、`estimate_cost(context)` 和 `build_plan(context)`，
 分别返回 `Feasibility`、`CostEstimate` 和 `RecoveryPlan`。
@@ -349,26 +351,26 @@ ERC 根据计划中的参与者、重启/替代进程操作、拓扑及状态来
 不依赖 Megatron 运行集合通信检查：
 
 ```bash
-bash ftccl_midware_dcu/scripts/run_smoke.sh \
-  --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
-  --sync-dir "$FTCCL_RUN_ROOT/dp-smoke"
+bash exaft_midware_dcu/scripts/run_smoke.sh \
+  --hostfile "$EXAFT_HOSTFILE" \
+  --build-dir "$EXAFT_ROOT/exaft_midware_dcu/build" \
+  --sync-dir "$EXAFT_RUN_ROOT/dp-smoke"
 
-bash ftccl_midware_dcu/scripts/run_hsdp_smoke.sh \
-  --hostfile "$FTCCL_HOSTFILE" \
-  --build-dir "$FTCCL_ROOT/ftccl_midware_dcu/build" \
-  --sync-dir "$FTCCL_RUN_ROOT/hsdp-smoke" \
+bash exaft_midware_dcu/scripts/run_hsdp_smoke.sh \
+  --hostfile "$EXAFT_HOSTFILE" \
+  --build-dir "$EXAFT_ROOT/exaft_midware_dcu/build" \
+  --sync-dir "$EXAFT_RUN_ROOT/hsdp-smoke" \
   --bypass --failed-ranks 2,3 --replica-size 2
 ```
 
 对应成功标记为 `FTCCL_MIDDLEWARE_DCU_SMOKE_PASS` 和
 `FTCCL_HSDP_SMOKE_SUITE_PASS`。
 
-仓库回归测试位于 `ftccl_midware_dcu/tests/`：
+仓库回归测试位于 `exaft_midware_dcu/tests/`：
 
 ```bash
 source env.sh
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q exaft_midware_dcu/tests
 ```
 
 ## 复现论文实验
@@ -393,4 +395,4 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q ftccl_midware_dcu/tests
 ExaFT 以 [BSD 3-Clause 许可证](LICENSE) 发布。
 
 仓库保留了 RCCL/NCCL 源码组件的上游许可证文件，包括
-`custom-rccl-dtk-26.04/LICENSE.txt` 和 `ftccl_lib/LICENSE.txt`。外部 Megatron 代码遵循其上游许可证。
+`custom-rccl-dtk-26.04/LICENSE.txt` 和 `exaft_lib/LICENSE.txt`。外部 Megatron 代码遵循其上游许可证。

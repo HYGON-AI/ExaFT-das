@@ -1,0 +1,1267 @@
+import json
+import os
+import random
+import sys
+import time
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Optional, Sequence
+
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.lower() not in {"0", "false", "no", "off"}
+
+
+def _env_int(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None or value == "":
+        return default
+    return int(value)
+
+
+def log(message: str, level: int = 1) -> None:
+    if _env_int("EXAFT_PATCH_LOG_LEVEL", _env_int("EXAFT_LOG_LEVEL", 1)) >= level:
+        rank = os.environ.get("RANK", "?")
+        print(f"[ftccl-python][rank {rank}] {message}", file=sys.stderr, flush=True)
+
+
+@dataclass(frozen=True)
+class BypassView:
+    active: bool
+    generation: int
+    parent_world_size: int
+    failed_rank: int
+    global_rank: int
+    survivor_ranks: tuple[int, ...]
+    failed_ranks: tuple[int, ...] = ()
+
+    @property
+    def survivor_count(self) -> int:
+        return len(self.survivor_ranks)
+
+    @property
+    def is_victim(self) -> bool:
+        failed = self.failed_ranks or (self.failed_rank,)
+        return self.global_rank in failed
+
+    @property
+    def survivor_rank(self) -> Optional[int]:
+        if self.global_rank not in self.survivor_ranks:
+            return None
+        return self.survivor_ranks.index(self.global_rank)
+
+
+def enabled() -> bool:
+    return _env_flag("EXAFT_PATCH_ENABLE", True)
+
+
+def recovery_mode() -> str:
+    mode = os.environ.get("EXAFT_RECOVERY_MODE", "dp").strip().lower()
+    if mode not in {"dp", "hsdp"}:
+        raise ValueError(
+            "EXAFT_RECOVERY_MODE must be 'dp' or 'hsdp', "
+            f"got {mode!r}"
+        )
+    return mode
+
+
+def bypass_dir() -> Path:
+    return Path(os.environ.get("EXAFT_BYPASS_DIR", "/tmp/exaft_bypass"))
+
+
+def parent_world_size() -> int:
+    return _env_int("EXAFT_BYPASS_WORLD_SIZE", _env_int("WORLD_SIZE", 8))
+
+
+def failed_rank() -> int:
+    failed_file = bypass_dir() / "failed_rank"
+    if failed_file.exists():
+        try:
+            return int(failed_file.read_text().strip())
+        except Exception:
+            pass
+    return _env_int("EXAFT_BYPASS_DEAD_RANK", parent_world_size() - 1)
+
+
+def global_rank() -> int:
+    return _env_int("RANK", _env_int("LOCAL_RANK", 0))
+
+
+def failed_ranks() -> tuple[int, ...]:
+    failed_file = bypass_dir() / "failed_ranks"
+    if failed_file.exists():
+        try:
+            raw = failed_file.read_text().strip()
+            if raw:
+                return tuple(sorted({int(item) for item in raw.split(",") if item != ""}))
+        except Exception:
+            pass
+    return (failed_rank(),)
+
+
+def survivor_ranks() -> tuple[int, ...]:
+    survivors_file = bypass_dir() / "survivors"
+    if survivors_file.exists():
+        try:
+            raw = survivors_file.read_text().strip()
+            if raw:
+                return tuple(int(item) for item in raw.split(",") if item != "")
+        except Exception:
+            pass
+    failed = set(failed_ranks())
+    return tuple(rank for rank in range(parent_world_size()) if rank not in failed)
+
+
+def _active_marker_exists(rank: int, dead: int) -> bool:
+    root = bypass_dir()
+    if (root / "survivors").exists():
+        return True
+    if rank == dead and (root / f"killed.{dead}").exists():
+        return True
+    if rank != dead and (root / f"activate.{rank}").exists():
+        return True
+    return False
+
+
+def current_view() -> BypassView:
+    if not enabled():
+        failed = failed_ranks()
+        return BypassView(False, 0, parent_world_size(), failed[0], global_rank(), survivor_ranks(), failed)
+
+    world = parent_world_size()
+    failed = failed_ranks()
+    dead = failed[0]
+    rank = global_rank()
+    active = _active_marker_exists(rank, dead)
+    gen = 1 if active else 0
+    gen_file = bypass_dir() / "generation"
+    if gen_file.exists():
+        try:
+            gen = int(gen_file.read_text().strip())
+            active = gen > 0
+        except Exception:
+            pass
+    return BypassView(active, gen, world, dead, rank, survivor_ranks(), failed)
+
+
+def victim_data_mode() -> str:
+    return os.environ.get("EXAFT_PATCH_VICTIM_DATA_MODE", "keep").lower()
+
+
+def after_bypass_global_batch_size() -> Optional[int]:
+    value = os.environ.get("EXAFT_PATCH_GLOBAL_BATCH_SIZE_AFTER_BYPASS")
+    if not value:
+        return None
+    return int(value)
+
+
+def grad_compensation_strategy() -> str:
+    return os.environ.get("EXAFT_PATCH_GRAD_COMPENSATION", "survivor_global_batch").lower()
+
+
+def grad_compensation_scale(view: BypassView) -> float:
+    strategy = grad_compensation_strategy()
+    if not view.active or view.survivor_count <= 0:
+        return 1.0
+    if strategy in {"", "0", "off", "none", "survivor_mean", "survivor_global_batch"}:
+        return 1.0
+    if strategy in {"old_world_size", "old-world-size", "old_world"}:
+        return float(view.parent_world_size) / float(view.survivor_count)
+    if strategy in {"zero_missing_average", "zero-missing-average", "zero_missing"}:
+        return float(view.survivor_count) / float(view.parent_world_size)
+    if strategy == "custom":
+        return float(os.environ.get("EXAFT_PATCH_GRAD_COMPENSATION_SCALE", "1.0"))
+    raise ValueError(
+        "unknown EXAFT_PATCH_GRAD_COMPENSATION="
+        f"{strategy!r}; expected survivor_global_batch, old_world_size, "
+        "zero_missing_average, custom, or off"
+    )
+
+
+def pause_after_iter() -> Optional[int]:
+    value = os.environ.get("EXAFT_PATCH_PAUSE_AFTER_ITER")
+    if value is None or value == "":
+        return None
+    return int(value)
+
+
+def touch_marker(name: str, text: str = "") -> None:
+    root = bypass_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / name
+    tmp = root / f"{name}.tmp.{os.getpid()}"
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+def marker_exists(name: str) -> bool:
+    return (bypass_dir() / name).exists()
+
+
+def wait_marker(name: str, timeout_sec: int = 300) -> bool:
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if marker_exists(name):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def rollback_enabled() -> bool:
+    return _env_flag("EXAFT_PATCH_ROLLBACK_ENABLE", True)
+
+
+def rollback_max_retries() -> int:
+    return _env_int("EXAFT_PATCH_ROLLBACK_MAX_RETRIES", 1)
+
+
+def rollback_timeout_sec() -> int:
+    return _env_int("EXAFT_PATCH_ROLLBACK_TIMEOUT_SEC", 300)
+
+
+def is_recoverable_comm_error(exc: BaseException) -> bool:
+    text = f"{type(exc).__name__}: {exc}".lower()
+    needles = (
+        "nccl",
+        "processgroupnccl",
+        "disterror",
+        "distbackenderror",
+        "system error",
+        "unhandled cuda error",
+        "connection closed",
+        "connection reset",
+        "collective",
+    )
+    return any(needle in text for needle in needles)
+
+
+def wait_survivor_markers(prefix: str, generation: int, iteration: int, timeout_sec: int) -> bool:
+    view = current_view()
+    deadline = time.monotonic() + timeout_sec
+    while time.monotonic() < deadline:
+        if all(marker_exists(f"{prefix}.{rank}.{generation}.{iteration}") for rank in view.survivor_ranks):
+            return True
+        time.sleep(0.05)
+    return False
+
+@dataclass(frozen=True)
+class HsdpReplicaChoice:
+    logical_replica: int
+    requested_ranks: tuple[int, ...]
+    failed_ranks: tuple[int, ...]
+    closure_ranks: tuple[int, ...]
+    dense_replicas: tuple[tuple[int, ...], ...]
+    expert_replicas: tuple[tuple[int, ...], ...]
+    closure_mode: str
+
+
+def _arg_int(args, name: str, default: int) -> int:
+    value = getattr(args, name, default)
+    if value is None:
+        return default
+    return int(value)
+
+
+def _arg_bool(args, name: str, default: bool = False) -> bool:
+    return bool(getattr(args, name, default))
+
+
+def _model_parallel_size(tp: int, pp: int, cp: int) -> int:
+    return tp * pp * cp
+
+
+def _expert_model_parallel_size(expert_tp: int, pp: int, ep: int) -> int:
+    return expert_tp * pp * ep
+
+
+def _rank_generator_order(use_tp_pp_dp_mapping: bool) -> str:
+    return "tp-cp-ep-pp-dp" if use_tp_pp_dp_mapping else "tp-cp-ep-dp-pp"
+
+
+def _rank_generator_groups(*, tp: int, ep: int, dp: int, pp: int, cp: int, order: str, token: str) -> tuple[tuple[int, ...], ...]:
+    from megatron.core.parallel_state import RankGenerator
+
+    generator = RankGenerator(tp=tp, ep=ep, dp=dp, pp=pp, cp=cp, order=order)
+    return tuple(tuple(group) for group in generator.get_ranks(token))
+
+
+def _split_partial_replicas(*, groups: tuple[tuple[int, ...], ...], ranks_per_group: int, num_distributed_optimizer_instances: int, label: str) -> tuple[tuple[int, ...], ...]:
+    if num_distributed_optimizer_instances < 1:
+        raise ValueError("num_distributed_optimizer_instances must be >= 1")
+    if ranks_per_group % num_distributed_optimizer_instances != 0:
+        raise ValueError(f"{label} ranks per group must be divisible by num_distributed_optimizer_instances")
+    inner_size = ranks_per_group // num_distributed_optimizer_instances
+    replicas = []
+    for instance_index in range(num_distributed_optimizer_instances):
+        ranks = []
+        for group in groups:
+            start = instance_index * inner_size
+            ranks.extend(group[start : start + inner_size])
+        replicas.append(tuple(sorted(ranks)))
+    return tuple(replicas)
+
+
+def _replica_components(replica_families) -> dict[int, tuple[int, ...]]:
+    memberships = {}
+    for family in replica_families:
+        for ranks in family:
+            for rank in ranks:
+                memberships.setdefault(rank, []).append(ranks)
+
+    components = {}
+    for start in memberships:
+        if start in components:
+            continue
+        component = {start}
+        queue = [start]
+        cursor = 0
+        while cursor < len(queue):
+            rank = queue[cursor]
+            cursor += 1
+            for ranks in memberships[rank]:
+                for member in ranks:
+                    if member not in component:
+                        component.add(member)
+                        queue.append(member)
+        frozen = tuple(sorted(component))
+        for member in frozen:
+            components[member] = frozen
+    return components
+
+
+def _closed_ranks(seed_ranks: tuple[int, ...], replica_families: tuple[tuple[tuple[int, ...], ...], ...]) -> tuple[int, ...]:
+    components = _replica_components(replica_families)
+    closure = set()
+    for rank in seed_ranks:
+        closure.update(components.get(rank, (rank,)))
+    return tuple(sorted(closure))
+
+
+def _normalize_closure_mode(*, ep: int, mode: str | None, explicit: bool) -> str:
+    normalized = (mode or "").strip().lower()
+    if ep <= 1:
+        if explicit and normalized:
+            raise ValueError("replica closure mode is only valid when expert_model_parallel_size > 1")
+        return ""
+    if not normalized:
+        return "strict"
+    if normalized not in {"strict", "expand"}:
+        raise ValueError("replica closure mode must be 'strict' or 'expand'")
+    return normalized
+
+
+def _topology_replicas(*, world_size: int, tp: int, pp: int, cp: int, ep: int, expert_tp: int, num_instances: int, use_tp_pp_dp_mapping: bool) -> tuple[int, int, tuple[tuple[int, ...], ...], tuple[tuple[int, ...], ...]]:
+    if min(world_size, tp, pp, cp, ep, expert_tp, num_instances) < 1:
+        raise ValueError("topology sizes must all be >= 1")
+    dense_mp = _model_parallel_size(tp, pp, cp)
+    if world_size % dense_mp != 0:
+        raise ValueError(f"world_size={world_size} is not divisible by TP*PP*CP={dense_mp}")
+    dp = world_size // dense_mp
+    if num_instances <= 1:
+        return dp, dp, (), ()
+    order = _rank_generator_order(use_tp_pp_dp_mapping)
+    dense_groups = _rank_generator_groups(tp=tp, ep=1, dp=dp, pp=pp, cp=cp, order=order, token="dp-cp")
+    dense_replicas = _split_partial_replicas(
+        groups=dense_groups,
+        ranks_per_group=dp * cp,
+        num_distributed_optimizer_instances=num_instances,
+        label="data_parallel_size * context_parallel_size",
+    )
+    if ep <= 1:
+        return dp, dp, dense_replicas, dense_replicas
+    expert_mp = _expert_model_parallel_size(expert_tp, pp, ep)
+    if world_size % expert_mp != 0:
+        raise ValueError(f"world_size={world_size} is not divisible by expert_TP*PP*EP={expert_mp}")
+    expert_dp = world_size // expert_mp
+    expert_groups = _rank_generator_groups(tp=expert_tp, ep=ep, dp=expert_dp, pp=pp, cp=1, order=order, token="dp")
+    expert_replicas = _split_partial_replicas(
+        groups=expert_groups,
+        ranks_per_group=expert_dp,
+        num_distributed_optimizer_instances=num_instances,
+        label="expert_data_parallel_size",
+    )
+    return dp, expert_dp, dense_replicas, expert_replicas
+
+
+def _resolve_hsdp_replica_choice(args, request: dict) -> HsdpReplicaChoice:
+    world_size = _arg_int(args, "world_size", parent_world_size())
+    requested_replica = request.get("requested_replica", request.get("replica"))
+    tp = _arg_int(args, "tensor_model_parallel_size", int(request.get("tp", 1)))
+    pp = _arg_int(args, "pipeline_model_parallel_size", int(request.get("pp", 1)))
+    cp = _arg_int(args, "context_parallel_size", int(request.get("cp", 1)))
+    ep = _arg_int(args, "expert_model_parallel_size", int(request.get("ep", 1)))
+    expert_tp = _arg_int(args, "expert_tensor_parallel_size", tp)
+    num_instances = _arg_int(args, "num_distributed_optimizer_instances", int(request.get("outer", 1)))
+    use_tp_pp_dp_mapping = _arg_bool(args, "use_tp_pp_dp_mapping", bool(request.get("use_tp_pp_dp_mapping", False)))
+    closure_mode = _normalize_closure_mode(
+        ep=ep,
+        mode=request.get("closure_mode") or os.environ.get("EXAFT_HSDP_REPLICA_CLOSURE_MODE"),
+        explicit=bool(request.get("closure_mode_explicit", False)),
+    )
+    _, _, dense_replicas, expert_replicas = _topology_replicas(
+        world_size=world_size,
+        tp=tp,
+        pp=pp,
+        cp=cp,
+        ep=ep,
+        expert_tp=expert_tp,
+        num_instances=num_instances,
+        use_tp_pp_dp_mapping=use_tp_pp_dp_mapping,
+    )
+    if not dense_replicas:
+        raise ValueError("HSDP replica request has no removable replica candidates")
+    if str(requested_replica).strip().lower() == "random":
+        import random
+
+        removable = tuple(
+            index for index, ranks in enumerate(dense_replicas) if 0 not in ranks
+        )
+        if not removable:
+            raise ValueError("HSDP replica request has no removable replica candidates")
+        logical_replica = random.SystemRandom().choice(removable)
+    else:
+        logical_replica = int(requested_replica)
+    if logical_replica < 0 or logical_replica >= len(dense_replicas):
+        raise ValueError(f"logical replica {logical_replica} is out of range; valid ids are 0..{len(dense_replicas) - 1}")
+    requested = dense_replicas[logical_replica]
+    if ep <= 1:
+        return HsdpReplicaChoice(logical_replica, requested, requested, requested, dense_replicas, (), "")
+    closure = _closed_ranks(requested, (dense_replicas, expert_replicas))
+    if closure_mode == "strict" and closure != requested:
+        raise ValueError(
+            "logical replica would split dense/expert HSDP replicas in strict mode: "
+            f"requested={requested}, minimal_closure={closure}, dense_replicas={dense_replicas}, expert_replicas={expert_replicas}"
+        )
+    failed = closure if closure_mode == "expand" else requested
+    return HsdpReplicaChoice(logical_replica, requested, failed, closure, dense_replicas, expert_replicas, closure_mode)
+
+
+def _validate_hsdp_plan(args, failed_ranks: tuple[int, ...], request: dict) -> tuple[int, ...]:
+    world_size = _arg_int(args, "world_size", parent_world_size())
+    tp = _arg_int(args, "tensor_model_parallel_size", int(request.get("tp", 1)))
+    pp = _arg_int(args, "pipeline_model_parallel_size", int(request.get("pp", 1)))
+    cp = _arg_int(args, "context_parallel_size", int(request.get("cp", 1)))
+    ep = _arg_int(args, "expert_model_parallel_size", int(request.get("ep", 1)))
+    expert_tp = _arg_int(args, "expert_tensor_parallel_size", tp)
+    num_instances = _arg_int(args, "num_distributed_optimizer_instances", int(request.get("outer", 1)))
+    use_tp_pp_dp_mapping = _arg_bool(args, "use_tp_pp_dp_mapping", bool(request.get("use_tp_pp_dp_mapping", False)))
+    if not failed_ranks:
+        raise ValueError("HSDP recovery requires at least one failed rank")
+    if any(rank < 0 or rank >= world_size for rank in failed_ranks):
+        raise ValueError(f"failed ranks {failed_ranks} must be within world_size={world_size}")
+    if 0 in failed_ranks:
+        raise ValueError("HSDP recovery keeps rank 0 alive as the control-plane owner")
+    dp, expert_dp, dense_replicas, expert_replicas = _topology_replicas(
+        world_size=world_size,
+        tp=tp,
+        pp=pp,
+        cp=cp,
+        ep=ep,
+        expert_tp=expert_tp,
+        num_instances=num_instances,
+        use_tp_pp_dp_mapping=use_tp_pp_dp_mapping,
+    )
+    dense_mp = _model_parallel_size(tp, pp, cp)
+    expert_mp = _expert_model_parallel_size(expert_tp, pp, ep)
+    active = tuple(rank for rank in range(world_size) if rank not in failed_ranks)
+    if not active:
+        raise ValueError("HSDP recovery cannot shrink to zero active ranks")
+    if len(active) % dense_mp != 0:
+        raise ValueError(f"active world size {len(active)} is not divisible by TP*PP*CP={dense_mp}")
+    if ep > 1 and len(active) % expert_mp != 0:
+        raise ValueError(f"active world size {len(active)} is not divisible by expert_TP*PP*EP={expert_mp}")
+    if num_instances > 1:
+        closure = _closed_ranks(failed_ranks, (dense_replicas, expert_replicas))
+        if closure != failed_ranks:
+            raise ValueError(f"HSDP recovery requires complete dense/expert replica groups; failed={failed_ranks}, minimal_closure={closure}")
+        inner = (dp * cp) // num_instances
+        new_dp = len(active) // dense_mp
+        if (new_dp * cp) % inner != 0:
+            raise ValueError("active HSDP data-parallel size is not divisible by original inner size")
+        if ep > 1:
+            expert_inner = expert_dp // num_instances
+            new_expert_dp = len(active) // expert_mp
+            if new_expert_dp % expert_inner != 0:
+                raise ValueError("active expert data-parallel size is not divisible by original expert inner size")
+            if new_expert_dp // expert_inner != (new_dp * cp) // inner:
+                raise ValueError("dense and expert HSDP replicas shrink to different outer sizes")
+    return active
+
+
+def _write_json_atomic(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    tmp.replace(path)
+
+
+def ensure_hsdp_request_plan(
+    args,
+    *,
+    current_to_original: tuple[int, ...] | None = None,
+) -> Optional[tuple[int, ...]]:
+    request_path = bypass_dir() / "bypass_request.json"
+    if not request_path.exists():
+        return None
+    try:
+        request = json.loads(request_path.read_text())
+    except Exception as exc:
+        raise ValueError(f"failed to read bypass_request.json: {exc}") from exc
+    if request.get("failed_ranks"):
+        return tuple(int(rank) for rank in request["failed_ranks"])
+    if request.get("requested_replica", request.get("replica")) is None:
+        return None
+    choice = _resolve_hsdp_replica_choice(args, request)
+    active = _validate_hsdp_plan(args, choice.failed_ranks, request)
+    if current_to_original is None:
+        current_to_original = tuple(range(_arg_int(args, "world_size", parent_world_size())))
+    if len(current_to_original) != _arg_int(args, "world_size", parent_world_size()):
+        raise ValueError("current_to_original must cover the current training world")
+    physical_failed_ranks = tuple(
+        current_to_original[rank] for rank in choice.failed_ranks
+    )
+    generation = int(request.get("generation") or _env_int("EXAFT_BYPASS_GENERATION", 1))
+    touch_marker("failed_rank", f"{choice.failed_ranks[0]}\n")
+    touch_marker("failed_ranks", ",".join(str(rank) for rank in choice.failed_ranks) + "\n")
+    touch_marker("survivors", ",".join(str(rank) for rank in active) + "\n")
+    touch_marker("generation", f"{generation}\n")
+    request.update(
+        {
+            "generation": generation,
+            "failed_rank": choice.failed_ranks[0],
+            "failed_ranks": list(choice.failed_ranks),
+            "physical_failed_ranks": list(physical_failed_ranks),
+            "survivors": list(active),
+            "canonicalized_by": "ftccl-hsdp-python",
+            "logical_replica": choice.logical_replica,
+            "requested_ranks": list(choice.requested_ranks),
+            "closure_ranks": list(choice.closure_ranks),
+            "dense_replicas": [list(replica) for replica in choice.dense_replicas],
+            "expert_replicas": [list(replica) for replica in choice.expert_replicas],
+            "closure_mode": choice.closure_mode or "none",
+        }
+    )
+    _write_json_atomic(request_path, request)
+    if global_rank() == 0:
+        log(
+            "[forward-recovery] ready "
+            f"failure_plan={[list(choice.failed_ranks)]} "
+            f"logical_replica={choice.logical_replica} "
+            f"requested={list(choice.requested_ranks)} "
+            f"closure={list(choice.closure_ranks)} "
+            f"survivors={list(active)}"
+        )
+    return choice.failed_ranks
+
+# Full HSDP recovery state.  The file-control helpers above remain the wire
+# interface used by the supervisor and C middleware.
+
+@dataclass(frozen=True)
+class ForwardRecoveryPlan:
+    generation: int
+    old_world_size: int
+    failed_ranks: tuple[int, ...]
+    active_ranks: tuple[int, ...]
+    old_to_new_rank: dict[int, int]
+    tensor_model_parallel_size: int = 1
+    pipeline_model_parallel_size: int = 1
+    context_parallel_size: int = 1
+    expert_model_parallel_size: int = 1
+    old_data_parallel_size: int = 1
+    new_data_parallel_size: int = 1
+    old_num_distributed_optimizer_instances: int = 1
+    new_num_distributed_optimizer_instances: int = 1
+    intra_partial_data_parallel_size: int = 1
+
+    @property
+    def new_world_size(self) -> int:
+        return len(self.active_ranks)
+
+    def is_active(self, old_rank: int) -> bool:
+        return old_rank in self.old_to_new_rank
+
+    def new_rank(self, old_rank: int) -> int:
+        return self.old_to_new_rank[old_rank]
+
+    def to_dict(self) -> dict:
+        data = dict(self.__dict__)
+        data["failed_ranks"] = list(self.failed_ranks)
+        data["active_ranks"] = list(self.active_ranks)
+        data["old_to_new_rank"] = {str(key): value for key, value in self.old_to_new_rank.items()}
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ForwardRecoveryPlan":
+        values = dict(data)
+        values["failed_ranks"] = tuple(int(rank) for rank in values["failed_ranks"])
+        values["active_ranks"] = tuple(int(rank) for rank in values["active_ranks"])
+        values["old_to_new_rank"] = {
+            int(key): int(value) for key, value in values["old_to_new_rank"].items()
+        }
+        return cls(**values)
+
+
+class HsdpControlPlane:
+    """Out-of-band coordination that survives training process-group rebuilds."""
+
+    def __init__(
+        self,
+        *,
+        rank: int,
+        world_size: int,
+        port: int | None = None,
+        host: str | None = None,
+        timeout_seconds: int = 300,
+        store=None,
+    ) -> None:
+        self.rank = int(rank)
+        self.world_size = int(world_size)
+        if store is not None:
+            self.store = store
+            return
+
+        import torch.distributed as dist
+
+        if port is None:
+            port = _env_int(
+                "EXAFT_HSDP_CONTROL_PORT",
+                _env_int("MASTER_PORT", 29500) + 1,
+            )
+        self.store = dist.TCPStore(
+            host or os.environ.get("MASTER_ADDR", "127.0.0.1"),
+            int(port),
+            self.world_size,
+            self.rank == 0,
+            timedelta(seconds=timeout_seconds),
+            wait_for_workers=True,
+        )
+
+    def publish_plan(self, plan: ForwardRecoveryPlan) -> None:
+        self.store.set(self._plan_key(plan.generation), json.dumps(plan.to_dict()))
+
+    def wait_plan(self, generation: int) -> ForwardRecoveryPlan:
+        payload = self.store.get(self._plan_key(generation)).decode("utf-8")
+        return ForwardRecoveryPlan.from_dict(json.loads(payload))
+
+    def barrier(self, key: str, participants: tuple[int, ...]) -> None:
+        participants = tuple(participants)
+        if self.rank not in participants:
+            return
+        arrived = self.store.add(f"{key}/arrived", 1)
+        if arrived == len(participants):
+            self.store.set(f"{key}/released", "1")
+        self.store.get(f"{key}/released")
+
+    def signal(self, key: str) -> None:
+        self.store.set(key, "1")
+
+    def wait_signal(self, key: str) -> None:
+        self.store.get(key)
+
+    @staticmethod
+    def _plan_key(generation: int) -> str:
+        return f"hsdp_recovery/{generation}/plan"
+
+@dataclass(frozen=True)
+class HsdpFailureEventPlan:
+    generation: int
+    logical_replica: int
+    failed_ranks: tuple[int, ...]
+    original_failed_ranks: tuple[int, ...]
+    recovery_plan: ForwardRecoveryPlan
+
+
+
+@dataclass(frozen=True)
+class FcclReplicaAllReducePlan:
+    generation: int
+    parent_ranks: tuple[int, ...]
+    survivor_ranks: tuple[int, ...]
+
+
+def parse_failed_ranks(value) -> tuple[int, ...]:
+    if value is None or value == "":
+        return ()
+    ranks = value if isinstance(value, (list, tuple, set)) else str(value).split(",")
+    return tuple(sorted({int(rank) for rank in ranks if str(rank).strip()}))
+
+
+def resolve_hsdp_replica_failure_choice(
+    *,
+    world_size: int,
+    logical_replica: int,
+    tensor_model_parallel_size: int = 1,
+    pipeline_model_parallel_size: int = 1,
+    context_parallel_size: int = 1,
+    expert_model_parallel_size: int = 1,
+    expert_tensor_parallel_size: int | None = None,
+    num_distributed_optimizer_instances: int = 1,
+    use_tp_pp_dp_mapping: bool = False,
+    replica_closure_mode: str | None = None,
+) -> HsdpReplicaChoice:
+    from types import SimpleNamespace
+
+    args = SimpleNamespace(
+        world_size=world_size,
+        tensor_model_parallel_size=tensor_model_parallel_size,
+        pipeline_model_parallel_size=pipeline_model_parallel_size,
+        context_parallel_size=context_parallel_size,
+        expert_model_parallel_size=expert_model_parallel_size,
+        expert_tensor_parallel_size=expert_tensor_parallel_size,
+        num_distributed_optimizer_instances=num_distributed_optimizer_instances,
+        use_tp_pp_dp_mapping=use_tp_pp_dp_mapping,
+    )
+    return _resolve_hsdp_replica_choice(
+        args,
+        {
+            "world_size": world_size,
+            "requested_replica": logical_replica,
+            "closure_mode": replica_closure_mode,
+            "closure_mode_explicit": replica_closure_mode is not None,
+        },
+    )
+
+
+def build_forward_recovery_plan(
+    *,
+    generation: int,
+    world_size: int,
+    failed_ranks,
+    tensor_model_parallel_size: int = 1,
+    pipeline_model_parallel_size: int = 1,
+    context_parallel_size: int = 1,
+    expert_model_parallel_size: int = 1,
+    expert_tensor_parallel_size: int | None = None,
+    num_distributed_optimizer_instances: int = 1,
+    use_tp_pp_dp_mapping: bool = False,
+) -> ForwardRecoveryPlan:
+    failed = parse_failed_ranks(failed_ranks)
+    if not failed:
+        raise ValueError("forward recovery requires at least one failed rank")
+    if any(rank < 0 or rank >= world_size for rank in failed):
+        raise ValueError(f"failed ranks {failed} must be within world_size={world_size}")
+    if 0 in failed:
+        raise ValueError("forward recovery keeps rank 0 alive as the control-plane owner")
+    effective_expert_tp = expert_tensor_parallel_size or tensor_model_parallel_size
+    old_dp, old_expert_dp, dense_replicas, expert_replicas = _topology_replicas(
+        world_size=world_size,
+        tp=tensor_model_parallel_size,
+        pp=pipeline_model_parallel_size,
+        cp=context_parallel_size,
+        ep=expert_model_parallel_size,
+        expert_tp=effective_expert_tp,
+        num_instances=num_distributed_optimizer_instances,
+        use_tp_pp_dp_mapping=use_tp_pp_dp_mapping,
+    )
+    active = tuple(rank for rank in range(world_size) if rank not in failed)
+    dense_mp = _model_parallel_size(
+        tensor_model_parallel_size,
+        pipeline_model_parallel_size,
+        context_parallel_size,
+    )
+    expert_mp = _expert_model_parallel_size(
+        effective_expert_tp,
+        pipeline_model_parallel_size,
+        expert_model_parallel_size,
+    )
+    if not active or len(active) % dense_mp:
+        raise ValueError("active world size is not divisible by TP*PP*CP")
+    if expert_model_parallel_size > 1 and len(active) % expert_mp:
+        raise ValueError("active world size is not divisible by expert_TP*PP*EP")
+    new_dp = len(active) // dense_mp
+    inner = old_dp * context_parallel_size
+    new_instances = 1
+    if num_distributed_optimizer_instances > 1:
+        closure = _closed_ranks(failed, (dense_replicas, expert_replicas))
+        if closure != failed:
+            raise ValueError(
+                f"failed ranks split dense/expert replicas; failed={failed}, minimal_closure={closure}"
+            )
+        inner //= num_distributed_optimizer_instances
+        if (new_dp * context_parallel_size) % inner:
+            raise ValueError("active HSDP data-parallel size is not divisible by original inner size")
+        new_instances = (new_dp * context_parallel_size) // inner
+        if expert_model_parallel_size > 1:
+            expert_inner = old_expert_dp // num_distributed_optimizer_instances
+            new_expert_dp = len(active) // expert_mp
+            if new_expert_dp % expert_inner:
+                raise ValueError("active expert data-parallel size is not divisible by original inner size")
+            if new_expert_dp // expert_inner != new_instances:
+                raise ValueError("dense and expert HSDP replicas shrink to different outer sizes")
+    return ForwardRecoveryPlan(
+        generation=generation,
+        old_world_size=world_size,
+        failed_ranks=failed,
+        active_ranks=active,
+        old_to_new_rank={old_rank: new_rank for new_rank, old_rank in enumerate(active)},
+        tensor_model_parallel_size=tensor_model_parallel_size,
+        pipeline_model_parallel_size=pipeline_model_parallel_size,
+        context_parallel_size=context_parallel_size,
+        expert_model_parallel_size=expert_model_parallel_size,
+        old_data_parallel_size=old_dp,
+        new_data_parallel_size=new_dp,
+        old_num_distributed_optimizer_instances=num_distributed_optimizer_instances,
+        new_num_distributed_optimizer_instances=new_instances,
+        intra_partial_data_parallel_size=inner,
+    )
+
+
+def _random_hsdp_failure_choice(
+    args,
+    *,
+    generation: int,
+    world_size: int,
+    num_instances: int,
+    replica_closure_mode: str | None,
+    rng,
+):
+    tp = int(args.tensor_model_parallel_size)
+    pp = int(args.pipeline_model_parallel_size)
+    cp = int(args.context_parallel_size)
+    ep = int(args.expert_model_parallel_size)
+    expert_tp = int(getattr(args, "expert_tensor_parallel_size", None) or tp)
+    use_mapping = bool(args.use_tp_pp_dp_mapping)
+    _, _, dense_replicas, expert_replicas = _topology_replicas(
+        world_size=world_size,
+        tp=tp,
+        pp=pp,
+        cp=cp,
+        ep=ep,
+        expert_tp=expert_tp,
+        num_instances=num_instances,
+        use_tp_pp_dp_mapping=use_mapping,
+    )
+    mode = _normalize_closure_mode(
+        ep=ep,
+        mode=replica_closure_mode,
+        explicit=replica_closure_mode is not None,
+    )
+    components = _replica_components((dense_replicas, expert_replicas))
+    candidate_ids = list(range(len(dense_replicas)))
+    rng.shuffle(candidate_ids)
+    for logical_replica in candidate_ids:
+        requested_ranks = dense_replicas[logical_replica]
+        failed = set()
+        for rank in requested_ranks:
+            failed.update(components.get(rank, (rank,)))
+        closure = tuple(sorted(failed))
+        if mode == "strict" and closure != requested_ranks:
+            continue
+        failed_ranks = closure if mode == "expand" else requested_ranks
+        if 0 in failed_ranks:
+            continue
+        choice = HsdpReplicaChoice(
+            logical_replica,
+            requested_ranks,
+            failed_ranks,
+            closure,
+            dense_replicas,
+            expert_replicas if ep > 1 else (),
+            mode,
+        )
+        try:
+            plan = build_forward_recovery_plan(
+                generation=generation,
+                world_size=world_size,
+                failed_ranks=failed_ranks,
+                tensor_model_parallel_size=tp,
+                pipeline_model_parallel_size=pp,
+                context_parallel_size=cp,
+                expert_model_parallel_size=ep,
+                expert_tensor_parallel_size=expert_tp,
+                num_distributed_optimizer_instances=num_instances,
+                use_tp_pp_dp_mapping=use_mapping,
+            )
+        except ValueError:
+            continue
+        return choice, plan
+    raise ValueError(
+        f"forward recovery cannot schedule event {generation}: "
+        "no removable HSDP replica remains"
+    )
+
+
+def build_hsdp_failure_sequence(
+    args,
+    requested_replicas,
+    *,
+    replica_closure_mode: str | None = None,
+    rng=None,
+) -> tuple[HsdpFailureEventPlan, ...]:
+    world_size = int(args.world_size)
+    num_instances = int(args.num_distributed_optimizer_instances)
+    current_to_original = tuple(range(world_size))
+    events = []
+    rng = rng or random.SystemRandom()
+
+    for generation, logical_replica in enumerate(requested_replicas, start=1):
+        if str(logical_replica).lower() == "random":
+            choice, plan = _random_hsdp_failure_choice(
+                args,
+                generation=generation,
+                world_size=world_size,
+                num_instances=num_instances,
+                replica_closure_mode=replica_closure_mode,
+                rng=rng,
+            )
+        else:
+            choice = resolve_hsdp_replica_failure_choice(
+                world_size=world_size,
+                logical_replica=int(logical_replica),
+                tensor_model_parallel_size=int(args.tensor_model_parallel_size),
+                pipeline_model_parallel_size=int(args.pipeline_model_parallel_size),
+                context_parallel_size=int(args.context_parallel_size),
+                expert_model_parallel_size=int(args.expert_model_parallel_size),
+                expert_tensor_parallel_size=getattr(args, "expert_tensor_parallel_size", None),
+                num_distributed_optimizer_instances=num_instances,
+                use_tp_pp_dp_mapping=bool(args.use_tp_pp_dp_mapping),
+                replica_closure_mode=replica_closure_mode,
+            )
+            plan = build_forward_recovery_plan(
+                generation=generation,
+                world_size=world_size,
+                failed_ranks=choice.failed_ranks,
+                tensor_model_parallel_size=int(args.tensor_model_parallel_size),
+                pipeline_model_parallel_size=int(args.pipeline_model_parallel_size),
+                context_parallel_size=int(args.context_parallel_size),
+                expert_model_parallel_size=int(args.expert_model_parallel_size),
+                expert_tensor_parallel_size=getattr(args, "expert_tensor_parallel_size", None),
+                num_distributed_optimizer_instances=num_instances,
+                use_tp_pp_dp_mapping=bool(args.use_tp_pp_dp_mapping),
+            )
+        original_failed_ranks = tuple(
+            current_to_original[rank] for rank in choice.failed_ranks
+        )
+        events.append(
+            HsdpFailureEventPlan(
+                generation=generation,
+                logical_replica=choice.logical_replica,
+                failed_ranks=choice.failed_ranks,
+                original_failed_ranks=original_failed_ranks,
+                recovery_plan=plan,
+            )
+        )
+        current_to_original = tuple(
+            current_to_original[rank] for rank in plan.active_ranks
+        )
+        world_size = plan.new_world_size
+        num_instances = plan.new_num_distributed_optimizer_instances
+
+    return tuple(events)
+
+
+def build_fccl_replica_all_reduce_plan(
+    plan: ForwardRecoveryPlan,
+    *,
+    parent_ranks: Sequence[int],
+) -> FcclReplicaAllReducePlan | None:
+    parent = tuple(int(rank) for rank in parent_ranks)
+    if not parent:
+        raise ValueError("HSDP outer group cannot be empty")
+    if len(set(parent)) != len(parent):
+        raise ValueError("HSDP outer group contains duplicate ranks")
+    if any(rank < 0 or rank >= plan.old_world_size for rank in parent):
+        raise ValueError("HSDP outer group contains a rank outside the current world")
+
+    failed = set(plan.failed_ranks)
+    if failed.isdisjoint(parent):
+        return None
+    survivors = tuple(
+        local_rank
+        for local_rank, global_rank_value in enumerate(parent)
+        if global_rank_value not in failed
+    )
+    if not survivors:
+        raise ValueError("forward recovery cannot remove every rank in an HSDP outer group")
+    return FcclReplicaAllReducePlan(plan.generation, parent, survivors)
+
+
+def build_fccl_replica_all_reduce_plans(
+    plan: ForwardRecoveryPlan,
+    *,
+    use_tp_pp_dp_mapping: bool = False,
+) -> tuple[FcclReplicaAllReducePlan, ...]:
+    plans = [
+        FcclReplicaAllReducePlan(
+            generation=plan.generation,
+            parent_ranks=tuple(range(plan.old_world_size)),
+            survivor_ranks=plan.active_ranks,
+        )
+    ]
+    if plan.old_num_distributed_optimizer_instances <= 1:
+        return tuple(plans)
+    order = _rank_generator_order(use_tp_pp_dp_mapping)
+    groups = _rank_generator_groups(
+        tp=plan.tensor_model_parallel_size,
+        ep=1,
+        dp=plan.old_data_parallel_size,
+        pp=plan.pipeline_model_parallel_size,
+        cp=plan.context_parallel_size,
+        order=order,
+        token="dp-cp",
+    )
+    failed = set(plan.failed_ranks)
+    seen = {(plans[0].parent_ranks, plans[0].survivor_ranks)}
+    for ranks in groups:
+        for offset in range(plan.intra_partial_data_parallel_size):
+            parent = tuple(
+                ranks[index * plan.intra_partial_data_parallel_size + offset]
+                for index in range(plan.old_num_distributed_optimizer_instances)
+            )
+            survivors = tuple(
+                local_rank
+                for local_rank, global_rank_value in enumerate(parent)
+                if global_rank_value not in failed
+            )
+            key = (parent, survivors)
+            if len(survivors) == len(parent) or key in seen:
+                continue
+            if not survivors:
+                raise ValueError("forward recovery cannot remove every rank in an HSDP outer group")
+            seen.add(key)
+            plans.append(FcclReplicaAllReducePlan(plan.generation, parent, survivors))
+    return tuple(plans)
+
+
+def _clone_to_cpu(value):
+    import torch
+
+    if torch.is_tensor(value):
+        return value.detach().cpu().clone()
+    if isinstance(value, dict):
+        return {key: _clone_to_cpu(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clone_to_cpu(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_clone_to_cpu(item) for item in value)
+    return value
+
+
+def _unwrap_model_chunks(model):
+    try:
+        from megatron.core.utils import unwrap_model
+
+        unwrapped = unwrap_model(model)
+    except Exception:
+        unwrapped = model
+    return unwrapped if isinstance(unwrapped, list) else [unwrapped]
+
+
+def _align_state_dict_keys(state_dict, target_state_dict):
+    if state_dict.keys() == target_state_dict.keys():
+        return state_dict
+    aligned = {}
+    for target_key in target_state_dict:
+        candidates = (target_key, target_key[7:]) if target_key.startswith("module.") else (target_key, f"module.{target_key}")
+        source_key = next((key for key in candidates if key in state_dict), None)
+        if source_key is None:
+            raise RuntimeError(f"cannot align model state key {target_key!r}")
+        aligned[target_key] = state_dict[source_key]
+    return aligned
+
+
+def _retarget_dtensor_state_dict(state_dict, target_state_dict):
+    try:
+        from torch.distributed.tensor import DTensor
+    except ImportError:
+        return state_dict
+
+    retargeted = {}
+    for key, value in state_dict.items():
+        target = target_state_dict.get(key)
+        to_local = getattr(value, "to_local", None)
+        target_to_local = getattr(target, "to_local", None)
+        if not callable(to_local) or not callable(target_to_local):
+            retargeted[key] = value
+            continue
+
+        local_value = to_local()
+        target_local = target_to_local()
+        if tuple(local_value.shape) != tuple(target_local.shape):
+            raise RuntimeError(
+                "cannot retarget DTensor state across forward recovery: "
+                f"{key} local shape {tuple(local_value.shape)} -> "
+                f"{tuple(target_local.shape)}"
+            )
+        retargeted[key] = DTensor.from_local(
+            local_value.to(device=target_local.device),
+            device_mesh=target.device_mesh,
+            placements=target.placements,
+            run_check=False,
+            shape=target.shape,
+            stride=tuple(target.stride()),
+        )
+    return retargeted
+
+
+def _load_model_chunk_state_dict(model_chunk, state_dict) -> None:
+    targets = []
+    inner_module = getattr(model_chunk, "module", None)
+    if inner_module is not None and hasattr(inner_module, "state_dict"):
+        targets.append(inner_module)
+    targets.append(model_chunk)
+
+    errors = []
+    for target in targets:
+        target_state_dict = target.state_dict()
+        try:
+            aligned_state_dict = _align_state_dict_keys(state_dict, target_state_dict)
+        except RuntimeError as exc:
+            errors.append(str(exc))
+            continue
+        aligned_state_dict = _retarget_dtensor_state_dict(
+            aligned_state_dict,
+            target_state_dict,
+        )
+        target.load_state_dict(aligned_state_dict)
+        return
+
+    raise RuntimeError("; ".join(errors))
+
+
+def _capture_optimizer_state(optimizer):
+    if optimizer is None:
+        return None
+    chained_optimizers = getattr(optimizer, "chained_optimizers", None)
+    if chained_optimizers:
+        states = [_capture_optimizer_state(child) for child in chained_optimizers]
+        return states[0] if len(states) == 1 else states
+    ddp_config = getattr(optimizer, "ddp_config", None)
+    if getattr(ddp_config, "use_megatron_fsdp", False):
+        inner = getattr(optimizer, "optimizer", None)
+        return _clone_to_cpu(inner.state_dict()) if inner is not None else None
+    return _clone_to_cpu(optimizer.state_dict())
+
+
+def _retarget_optimizer_state_dict(optimizer_state, inner_optimizer):
+    saved_groups = optimizer_state.get("param_groups", ())
+    current_groups = getattr(inner_optimizer, "param_groups", ())
+    if len(saved_groups) != len(current_groups):
+        raise RuntimeError(
+            "optimizer parameter group count changed across forward recovery: "
+            f"{len(saved_groups)} -> {len(current_groups)}"
+        )
+
+    target_params = {}
+    for saved_group, current_group in zip(saved_groups, current_groups):
+        saved_params = saved_group.get("params", ())
+        current_params = current_group.get("params", ())
+        if len(saved_params) != len(current_params):
+            raise RuntimeError(
+                "optimizer parameter count changed across forward recovery: "
+                f"{len(saved_params)} -> {len(current_params)}"
+            )
+        target_params.update(zip(saved_params, current_params))
+
+    retargeted_state = {}
+    for param_id, param_state in optimizer_state.get("state", {}).items():
+        target = target_params.get(param_id)
+        if target is None:
+            raise RuntimeError(
+                "optimizer state parameter is missing after forward recovery: "
+                f"{param_id}"
+            )
+        retargeted_state[param_id] = _retarget_dtensor_state_dict(
+            param_state,
+            {name: target for name in param_state},
+        )
+
+    retargeted = dict(optimizer_state)
+    retargeted["state"] = retargeted_state
+    return retargeted
+
+
+def _prepare_optimizer_state(optimizer, optimizer_state):
+    chained_optimizers = getattr(optimizer, "chained_optimizers", None)
+    if chained_optimizers:
+        if len(chained_optimizers) == 1:
+            return _prepare_optimizer_state(chained_optimizers[0], optimizer_state)
+        if not isinstance(optimizer_state, (list, tuple)) or len(optimizer_state) != len(
+            chained_optimizers
+        ):
+            raise RuntimeError(
+                "chained optimizer count changed across forward recovery"
+            )
+        return [
+            _prepare_optimizer_state(child, child_state)
+            for child, child_state in zip(chained_optimizers, optimizer_state)
+        ]
+
+    ddp_config = getattr(optimizer, "ddp_config", None)
+    if getattr(ddp_config, "use_megatron_fsdp", False):
+        inner = getattr(optimizer, "optimizer", None)
+        if inner is None:
+            raise RuntimeError("Megatron-FSDP optimizer wrapper has no inner optimizer")
+        return _retarget_optimizer_state_dict(optimizer_state, inner)
+    return optimizer_state
+
+
+def _restore_optimizer_state(optimizer, optimizer_state) -> None:
+    optimizer.load_state_dict(_prepare_optimizer_state(optimizer, optimizer_state))
+
+
+@dataclass
+class InMemoryTrainingState:
+    iteration: int
+    consumed_train_samples: int
+    num_floating_point_operations_so_far: float
+    model_state_dicts: list[dict]
+    optimizer_state_dict: dict | list | None
+    opt_param_scheduler_state_dict: dict | None
+    cpu_rng_state: object
+    cuda_rng_state: object | None
+
+    @classmethod
+    def capture(
+        cls,
+        *,
+        iteration,
+        consumed_train_samples,
+        num_floating_point_operations_so_far,
+        model,
+        optimizer,
+        opt_param_scheduler,
+    ):
+        import torch
+
+        cuda_rng = torch.cuda.get_rng_state() if torch.cuda.is_available() else None
+        return cls(
+            iteration=int(iteration),
+            consumed_train_samples=int(consumed_train_samples),
+            num_floating_point_operations_so_far=float(num_floating_point_operations_so_far),
+            model_state_dicts=[_clone_to_cpu(chunk.state_dict()) for chunk in _unwrap_model_chunks(model)],
+            optimizer_state_dict=_capture_optimizer_state(optimizer),
+            opt_param_scheduler_state_dict=(
+                _clone_to_cpu(opt_param_scheduler.state_dict()) if opt_param_scheduler is not None else None
+            ),
+            cpu_rng_state=torch.get_rng_state().clone(),
+            cuda_rng_state=cuda_rng.cpu().clone() if cuda_rng is not None else None,
+        )
+
+    def restore(self, *, args, model, optimizer, opt_param_scheduler) -> None:
+        import torch
+
+        chunks = _unwrap_model_chunks(model)
+        if len(chunks) != len(self.model_state_dicts):
+            raise ValueError("model chunk count changed across forward recovery")
+        for chunk, saved in zip(chunks, self.model_state_dicts):
+            _load_model_chunk_state_dict(chunk, saved)
+        if optimizer is not None and self.optimizer_state_dict is not None:
+            _restore_optimizer_state(optimizer, self.optimizer_state_dict)
+        if opt_param_scheduler is not None and self.opt_param_scheduler_state_dict is not None:
+            scheduler_state = dict(self.opt_param_scheduler_state_dict)
+            for key in ("lr_warmup_steps", "lr_decay_steps", "wd_incr_steps"):
+                if hasattr(opt_param_scheduler, key):
+                    scheduler_state[key] = getattr(opt_param_scheduler, key)
+            opt_param_scheduler.load_state_dict(scheduler_state)
+        torch.set_rng_state(self.cpu_rng_state)
+        if torch.cuda.is_available() and self.cuda_rng_state is not None:
+            torch.cuda.set_rng_state(self.cuda_rng_state)
+        args.iteration = self.iteration
+        args.curr_iteration = self.iteration
+        args.consumed_train_samples = self.consumed_train_samples
+        args.num_floating_point_operations_so_far = self.num_floating_point_operations_so_far

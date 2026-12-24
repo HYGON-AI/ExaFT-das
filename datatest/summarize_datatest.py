@@ -12,7 +12,7 @@ from typing import Any
 
 
 KEY_PATTERNS = {
-    "launch": re.compile(r"FTCCL_HSDP_E2E .*"),
+    "launch": re.compile(r"EXAFT_HSDP_E2E .*"),
     "multinode": re.compile(r"FTCCL_MEGATRON_HSDP_MULTINODE .*"),
     "pending_request": re.compile(r"FTCCL_HSDP_REPLICA_REQUEST_PENDING .*"),
     "ready_plan": re.compile(r"\[forward-recovery\] ready .*"),

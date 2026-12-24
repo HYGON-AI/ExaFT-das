@@ -1,0 +1,17 @@
+{
+  "cm/cluster_manager/main.py": "f4bfe8d79030d5f1a5259507cfa3651b211206b22af8ef3687bbfac82257932d",
+  "cm/cluster_manager/controller/distributed_job_manager.py": "f65a744a86d077234539de15f9890179456dd9f5afce805d9e56fb68b059a581",
+  "cm/cluster_manager/runtime/job_state_machine.py": "cc75610e738c2d1b1ebb1ecbcf1f09a87745298edb547a021084c4b98c1b27b6",
+  "cm/cluster_manager/launcher/launcher_factory.py": "ce2e3830a1373225a10b1510e523a0b974f67b0cb8c9ba1b5ea5aee8e3fcaf50",
+  "cm/cluster_manager/node_management/node_pool.py": "84c22f3d4bbc9c2b916a3a68f5d3194457175cb86e93a9af4b1cc21679db0899",
+  "cm/cluster_manager/node_management/slurm_manager.py": "dffdcef2b22e958f1fda1b098442476a47b4e562d1f515847e3b867570b2095f",
+  "cm/cluster_manager/node_management/node_blacklist_manager.py": "7427eca8fe81408666e129ea1ac7f9f79a4756814d40c9e3300f9a72b5d46552",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/__init__.py": "6f3fab31d121370a0cc71ad433e81acd80bf1b7162fc65a3114cba1a46053237",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/bridge.py": "c3b4d6fd1c727be603487dabad2964c19b3f27f78314578648010ea5e895fd40",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/protocol.py": "210be1e586ef176723f2ee4e9eeadc8400ea1e0be0f9a6d46464d26238bd9118",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/rejoin.py": "faed6f48737873ba1556d4f5912917851a9885c117ea43d6f3f9b7c65f770c3a",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/runtime.py": "0ef1a94084042be313842cae17c5b85270d4d92b6ef6dc7b089b6d189ab0e6ea",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/strategy.py": "78f5978ec35cee768c5722014218df4866991f9c68351d6c59e3eea169a0ca12",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/warmup.py": "a1a51f7eac290cf6908d440605bf405717c3e1ee10c2f066c19e4e011fd752bd",
+  "exaft/python/exaft_megatron_patch/recovery_strategies/Warm_Standby/worker.py": "436f205c5e2e5404506171fdbfbdd82ce42439fc8316ee46a9355ef20b3a58ed"
+}

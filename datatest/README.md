@@ -4,8 +4,8 @@ This directory contains thin measurement wrappers for HSDP end-to-end tests.
 
 The scripts do not define topology, model size, inner/outer, iteration count, or
 training parameters. Those values remain controlled by the caller through the
-existing `FTCCL_*` environment variables or extra arguments passed through to
-`ftccl_midware_dcu/scripts/run_megatron_hsdp_e2e.sh`.
+existing `EXAFT_*` environment variables or extra arguments passed through to
+`exaft_midware_dcu/scripts/run_megatron_hsdp_e2e.sh`.
 
 ## Tests
 

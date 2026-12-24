@@ -6,7 +6,7 @@ datatest_repo_root() {
 }
 
 datatest_now() {
-  "${FTCCL_TEST_PYTHON:-python3}" - <<'PY'
+  "${EXAFT_TEST_PYTHON:-python3}" - <<'PY'
 import time
 print(f"{time.time():.9f}")
 PY
@@ -35,8 +35,8 @@ datatest_run_and_summarize() {
 
   local script_dir
   script_dir="$(cd "$(dirname "${BASH_SOURCE[1]}")" && pwd)"
-  local repo_root="${FTCCL_ROOT:-$(datatest_repo_root "${script_dir}")}"
-  local result_root="${FTCCL_DATATEST_RESULT_DIR:-${repo_root}/datatest/result}"
+  local repo_root="${EXAFT_ROOT:-$(datatest_repo_root "${script_dir}")}"
+  local result_root="${EXAFT_DATATEST_RESULT_DIR:-${repo_root}/datatest/result}"
   local timestamp
   timestamp="$(date +%Y%m%d_%H%M%S)"
   local run_dir="${result_root}/${timestamp}_${mode_suffix}"
@@ -45,7 +45,7 @@ datatest_run_and_summarize() {
   mkdir -p "${run_dir}"
   source "${repo_root}/env.sh"
 
-  export FTCCL_RUN_ROOT="${run_dir}"
+  export EXAFT_RUN_ROOT="${run_dir}"
 
   local cmd=("$@")
   local command_text
@@ -60,7 +60,7 @@ datatest_run_and_summarize() {
   set -e
   end_time="$(datatest_now)"
 
-  "${FTCCL_TEST_PYTHON:-python3}" "${script_dir}/summarize_datatest.py" \
+  "${EXAFT_TEST_PYTHON:-python3}" "${script_dir}/summarize_datatest.py" \
     --test-name "${test_name}" \
     --run-dir "${run_dir}" \
     --stage-log "${stage_log}" \
