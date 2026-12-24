@@ -172,13 +172,13 @@ ncclResult_t ncclFindInterfaces(char* ifNames, union ncclSocketAddress *ifAddrs,
   // Allow user to force the INET socket family selection
   int sock_family = ncclEnvSocketFamily();
   // User specified interface
-  const char* env = ncclGetEnv("NCCL_SOCKET_IFNAME");
+  const char* ifNameEnv = ncclGetEnv("NCCL_SOCKET_IFNAME");
   *nIfs = 0;
-  if (env && strlen(env) > 1) {
-    INFO(NCCL_ENV, "NCCL_SOCKET_IFNAME set by environment to %s", env);
+  if (ifNameEnv && strlen(ifNameEnv) > 1) {
+    INFO(NCCL_ENV, "NCCL_SOCKET_IFNAME set by environment to %s", ifNameEnv);
     // Specified by user : find or fail
-    if (shownIfName++ == 0) INFO(NCCL_NET, "NCCL_SOCKET_IFNAME set to %s", env);
-    NCCLCHECK(ncclOsFindInterfaces(env, ifNames, ifAddrs, sock_family, ifNameMaxSize, maxIfs, nIfs));
+    if (shownIfName++ == 0) INFO(NCCL_NET, "NCCL_SOCKET_IFNAME set to %s", ifNameEnv);
+    NCCLCHECK(ncclOsFindInterfaces(ifNameEnv, ifNames, ifAddrs, sock_family, ifNameMaxSize, maxIfs, nIfs));
   } else {
     // Try to automatically pick the right one
     // Start with IB

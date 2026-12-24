@@ -12,6 +12,10 @@ stack = base/"stack"
 hosts = [f"host{i:02d}" for i in range(33)]
 owners = {n:str(100+i%2) for i,n in enumerate(hosts)}
 
+def pass_message(mode):
+    summary = {"cold": "8 launches", "warm": "8 activations", "healthy": "no replacement"}
+    return "PASS 256 ranks, " + summary[mode]
+
 def run():
     for name, flag in CASES.items():
         mode, num = name.split("-")
@@ -29,9 +33,11 @@ def run():
             p = subprocess.run(["bash","-ec",script,"offline",str(stack),sys.executable],
                                env=env,cwd=base,text=True,capture_output=True,timeout=25)
             if p.returncode:
-                print((p.stdout+p.stderr)[-2600:])
-                p.check_returncode()
-            print(name, p.stdout.strip().splitlines()[-1])
+                raise RuntimeError(f"{name} failed with exit code {p.returncode}")
+            expected = pass_message(mode)
+            if p.stdout.strip().splitlines()[-1:] != [expected]:
+                raise RuntimeError(f"{name} did not report the expected result")
+            print(name, expected)
 
 def check():
     from cluster_manager.main import main
@@ -79,7 +85,7 @@ def check():
     assert events[-1]["state"]=="COMPLETE"
     assert [e["command"] for e in events if e["event"]=="COMMAND"] == ["START_TRAINING"]+([] if mode=="healthy" else ["REPLACE_NODE"])
     assert (root/"train/plan.json").exists() == (mode!="healthy")
-    print("PASS 256 ranks, "+{"cold":"8 launches","warm":"8 activations","healthy":"no replacement"}[mode])
+    print(pass_message(mode))
 
 if __name__=="__main__":
     check() if len(sys.argv)>1 else run()

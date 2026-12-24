@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Loaded by the launcher. Keep the outer Slurm PATH untouched.
 : "${FT_HOME:?run start.sh}"
 export NK_INSTALL="$FT_HOME/runtime/slurm" NK_MUNGE="$FT_HOME/runtime/munge"

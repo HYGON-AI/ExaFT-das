@@ -89,8 +89,8 @@ def test_runtime_resolves_public_backend_with_legacy_compatibility(clean_env, mo
 
 def test_disabled_python_startup_does_not_import_megatron(clean_env):
     env = dict(os.environ, EXAFT_ENABLE="0", PYTHONPATH=str(ROOT / "python"))
-    result = subprocess.run([sys.executable, "-c",
-                             "import sys; assert 'megatron' not in sys.modules; print('DISABLED_PASS')"],
+    probe = "import sys; assert 'megatron' not in sys.modules; print('DISABLED_PASS')"
+    result = subprocess.run([sys.executable, "-c", probe],
                             env=env, capture_output=True, text=True, check=True)
     assert result.stdout.strip() == "DISABLED_PASS"
     assert "failed to install" not in result.stderr

@@ -23,7 +23,13 @@ datatest_write_context() {
     echo "command=${command_text}"
     echo "SLURM_JOB_ID=${SLURM_JOB_ID:-}"
     echo "SLURM_JOB_NODELIST=${SLURM_JOB_NODELIST:-}"
-    env | sort | grep -E '^(EXAFT_[A-Za-z0-9_]+|SLURM|NCCL|RCCL|HSA|HIP|MASTER|MEGATRON|PYTHON|LD_LIBRARY_PATH|PATH)=' || true
+    # Only record known test settings. Arbitrary environment values may contain secrets.
+    local key
+    for key in EXAFT_ENABLE EXAFT_PATCH_ENABLE EXAFT_BYPASS_ENABLE EXAFT_DETECT_ENABLE EXAFT_HSDP_RECOVERY_WATCHER; do
+      if [[ -v "$key" ]]; then
+        printf '%s=%q\n' "$key" "${!key}"
+      fi
+    done
   } > "${run_dir}/context.env"
 }
 

@@ -108,11 +108,11 @@ ncclResult_t bootstrapNetInit() {
   if (bootstrapNetInitDone == 0) {
     std::lock_guard<std::mutex> lock(bootstrapNetMutex);
     if (bootstrapNetInitDone == 0) {
-      const char* env = ncclGetEnv("NCCL_COMM_ID");
+      const char* commIdEnv = ncclGetEnv("NCCL_COMM_ID");
       int nIfs = 0;
-      if (env) {
+      if (commIdEnv) {
         union ncclSocketAddress remoteAddr;
-        if (ncclSocketGetAddrFromString(&remoteAddr, env) != ncclSuccess) {
+        if (ncclSocketGetAddrFromString(&remoteAddr, commIdEnv) != ncclSuccess) {
           WARN("Invalid NCCL_COMM_ID, please use format: <ipv4>:<port> or [<ipv6>]:<port> or <hostname>:<port>");
           return ncclInvalidArgument;
         }
@@ -426,16 +426,16 @@ fail:
 ncclResult_t bootstrapGetUniqueId(struct ncclBootstrapHandle* handle, struct ncclComm* comm) {
   memset(handle, 0, sizeof(ncclBootstrapHandle));
 
-  const char* env = ncclGetEnv("NCCL_COMM_ID");
-  if (env) {
+  const char* commIdEnv = ncclGetEnv("NCCL_COMM_ID");
+  if (commIdEnv) {
     // If comm is provided (grow operation), NCCL_COMM_ID should not be set
     if (comm) {
       WARN("ncclCommGetUniqueId should not be called when NCCL_COMM_ID is set");
       return ncclInvalidUsage;
     }
     // Normal init: use NCCL_COMM_ID from environment
-    INFO(NCCL_ENV, "NCCL_COMM_ID set by environment to %s", env);
-    if (ncclSocketGetAddrFromString(&handle->addr, env) != ncclSuccess) {
+    INFO(NCCL_ENV, "NCCL_COMM_ID set by environment to %s", commIdEnv);
+    if (ncclSocketGetAddrFromString(&handle->addr, commIdEnv) != ncclSuccess) {
       WARN("Invalid NCCL_COMM_ID, please use format: <ipv4>:<port> or [<ipv6>]:<port> or <hostname>:<port>");
       return ncclInvalidArgument;
     }

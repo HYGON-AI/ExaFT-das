@@ -77,26 +77,29 @@ fi
 host_count=0
 total_np=0
 slots_per_node=""
+line_number=0
 while IFS= read -r raw_line || [[ -n "${raw_line}" ]]; do
+  line_number=$((line_number + 1))
   line="${raw_line%%#*}"
   line="${line#"${line%%[![:space:]]*}"}"
   line="${line%"${line##*[![:space:]]}"}"
   [[ -z "${line}" ]] && continue
 
   slots=""
-  for token in ${line}; do
-    case "${token}" in
-      slots=*) slots="${token#slots=}" ;;
+  read -r -a host_fields <<< "${line}"
+  for field in "${host_fields[@]}"; do
+    case "${field}" in
+      slots=*) slots="${field#slots=}" ;;
     esac
   done
   if [[ -z "${slots}" || ! "${slots}" =~ ^[0-9]+$ || "${slots}" -le 0 ]]; then
-    echo "invalid hostfile line, expected 'host slots=N': ${raw_line}" >&2
+    echo "invalid hostfile line ${line_number}, expected 'host slots=N'" >&2
     exit 1
   fi
   if [[ -z "${slots_per_node}" ]]; then
     slots_per_node="${slots}"
   elif [[ "${slots}" != "${slots_per_node}" ]]; then
-    echo "heterogeneous slots are not supported by this smoke script: first=${slots_per_node}, line=${raw_line}" >&2
+    echo "heterogeneous slots are not supported by this smoke script: first=${slots_per_node}, line=${line_number}" >&2
     exit 1
   fi
   host_count=$((host_count + 1))
