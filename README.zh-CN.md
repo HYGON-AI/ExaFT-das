@@ -84,7 +84,7 @@ DCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 ### 1. 获取 ExaFT 和 Megatron-LM
 
 ```bash
-git clone https://github.com/hpdss-group/FTCCL.git ExaFT
+git clone https://github.com/hpdss-group/ExaFT.git
 cd ExaFT
 export EXAFT_ROOT="$PWD"
 

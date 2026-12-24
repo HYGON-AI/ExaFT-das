@@ -96,7 +96,7 @@ on every worker node.
 ### 1. Check out ExaFT and Megatron-LM
 
 ```bash
-git clone https://github.com/hpdss-group/FTCCL.git ExaFT
+git clone https://github.com/hpdss-group/ExaFT.git
 cd ExaFT
 export EXAFT_ROOT="$PWD"
 
