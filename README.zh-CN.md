@@ -1,10 +1,10 @@
-# <div align="center"><strong>FTCCL-das</strong></div>
+# <div align="center"><strong>ExaFT-das</strong></div>
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 ## 项目简介
 
-FTCCL-das 基于中国科学院计算技术研究所的 [ExaFT](https://github.com/hpdss-group/ExaFT)，
+ExaFT-das 基于中国科学院计算技术研究所的 [ExaFT](https://github.com/hpdss-group/ExaFT)，
 面向海光 HCU 平台提供分布式训练容错能力。训练进程发生故障时，作业可以从检查点重启、
 移除故障副本后继续训练，或在备用设备上恢复故障进程。
 
@@ -33,7 +33,7 @@ FTCCL-das 基于中国科学院计算技术研究所的 [ExaFT](https://github.c
 ## 仓库结构
 
 ```text
-FTCCL-das/
+ExaFT-das/
 ├── custom-rccl-dtk-26.04/      带 ExaFT 扩展的 RCCL 后端
 ├── exaft_midware_hcu/
 │   ├── src/                      HIP/RCCL 原生拦截层
@@ -77,8 +77,8 @@ HCU 驱动、DTK/HIP 编译器、PyTorch、RCCL 和 MPI 需使用相互兼容的
 ### 1. 获取 ExaFT 和 Megatron-LM
 
 ```bash
-git clone https://github.com/HYGON-AI/FTCCL-das.git
-cd FTCCL-das
+git clone https://github.com/HYGON-AI/ExaFT-das.git
+cd ExaFT-das
 export EXAFT_ROOT="$PWD"
 
 # 实际运行时请使用与目标平台匹配的 HCU Megatron 版本。
@@ -174,7 +174,7 @@ test -r "$EXAFT_MIDWARE_LIBRARY"
 在 worker 启动边界加入 ExaFT：
 
 ```bash
-export EXAFT_ROOT=/absolute/path/to/FTCCL-das
+export EXAFT_ROOT=/absolute/path/to/ExaFT-das
 export MEGATRON_HOME=/absolute/path/to/megatron
 source "$EXAFT_ROOT/env.sh"
 export EXAFT_ENABLE=1

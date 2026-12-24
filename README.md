@@ -1,10 +1,10 @@
-# <div align="center"><strong>FTCCL-das</strong></div>
+# <div align="center"><strong>ExaFT-das</strong></div>
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 ## Introduction
 
-FTCCL-das adapts [ExaFT](https://github.com/hpdss-group/ExaFT) from the Institute of
+ExaFT-das adapts [ExaFT](https://github.com/hpdss-group/ExaFT) from the Institute of
 Computing Technology, Chinese Academy of Sciences, for distributed training on Hygon HCU.
 When a rank fails, a job can restart from a checkpoint, continue with fewer replicas,
 or restore the failed rank on a spare device.
@@ -40,7 +40,7 @@ This branch includes [dynamic checkpointing](exaft_midware_hcu/experiments/dynam
 ## Repository structure
 
 ```text
-FTCCL-das/
+ExaFT-das/
 ├── custom-rccl-dtk-26.04/      RCCL backend with ExaFT extensions
 ├── exaft_midware_hcu/
 │   ├── src/                      HIP/RCCL native interposer
@@ -86,8 +86,8 @@ on every worker node.
 ### 1. Check out ExaFT and Megatron-LM
 
 ```bash
-git clone https://github.com/HYGON-AI/FTCCL-das.git
-cd FTCCL-das
+git clone https://github.com/HYGON-AI/ExaFT-das.git
+cd ExaFT-das
 export EXAFT_ROOT="$PWD"
 
 # Use the HCU-compatible Megatron port for the target platform.
@@ -185,7 +185,7 @@ Keep the original scheduler allocation, device binding, network configuration,
 model arguments, and Megatron command. Add ExaFT at the worker boundary:
 
 ```bash
-export EXAFT_ROOT=/absolute/path/to/FTCCL-das
+export EXAFT_ROOT=/absolute/path/to/ExaFT-das
 export MEGATRON_HOME=/absolute/path/to/megatron
 source "$EXAFT_ROOT/env.sh"
 export EXAFT_ENABLE=1
