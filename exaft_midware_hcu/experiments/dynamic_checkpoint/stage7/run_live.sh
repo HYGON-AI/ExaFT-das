@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+: "${FT_GRES_TYPE:?Set FT_GRES_TYPE to the Slurm resource name and optional model without a count}"
 
 action=$1
 exaft=$2
@@ -32,7 +33,7 @@ train() {
         batch=8
         pipeline=(model.transformer.pipeline_model_parallel_size=2 model.transformer.num_layers=4)
     fi
-    srun "${allocation[@]}" --job-name="$case_name" --cpus-per-task=24 --gres="${FT_GRES_TYPE:-dcu:Hygon}:2" \
+    srun "${allocation[@]}" --job-name="$case_name" --cpus-per-task=24 --gres="${FT_GRES_TYPE}:2" \
         --output="$run/$case_name-%j-%s.%N.out" --error="$run/$case_name-%j-%s.%N.err" \
         bash "$stage5/run_stage5.sh" "$exaft" "$bridge" "$core" "$run" "$case_name" 2 "$steps" "$batch" "${pipeline[@]}"
 }
@@ -41,7 +42,7 @@ capture() {
     local name=$1
     export EXAFT_STAGE7_CAPTURE="$run/captures/$name"
     mkdir -p "$EXAFT_STAGE7_CAPTURE"
-    srun "${allocation[@]}" --job-name=stage7-native-monitor --cpus-per-task=2 --gres="${FT_GRES_TYPE:-dcu:Hygon}:8" \
+    srun "${allocation[@]}" --job-name=stage7-native-monitor --cpus-per-task=2 --gres="${FT_GRES_TYPE}:8" \
         bash "$here/capture_node.sh"
     python3 -B "$here/publish_cluster_telemetry.py" --cm-source "$run/cm-source" \
         --captures "$EXAFT_STAGE7_CAPTURE" --work-dir "$case_dir/cm-data"

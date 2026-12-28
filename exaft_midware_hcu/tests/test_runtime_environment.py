@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+# SPDX-License-Identifier: BSD-3-Clause
+
 import importlib.util
 import json
 import os
@@ -133,21 +136,20 @@ def test_source_helper_preserves_allocation_and_does_not_invent_model_settings(c
 @pytest.mark.parametrize("visible,override,want", [("6,2", None, "6,2"),
                                                   (None, None, None),
                                                   ("6,2", "3,1", "3,1")])
-@pytest.mark.parametrize("order_key", ["EXAFT_HCU_VISIBLE_DEVICES_ORDER", "EXAFT_DCU_VISIBLE_DEVICES_ORDER"])
-def test_generated_worker_respects_device_visibility(clean_env, tmp_path, visible, override, want, order_key):
+def test_generated_worker_respects_device_visibility(clean_env, tmp_path, visible, override, want):
     spec = importlib.util.spec_from_file_location(
         "generic_launch_test", ROOT / "scripts/run_megatron_hsdp_real_kill_demo.py")
     launcher = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = launcher
     spec.loader.exec_module(launcher)
     probe = tmp_path / "probe.py"
-    probe.write_text("import json,os,time\ntime.sleep(0.2)\nprint(json.dumps(dict(os.environ)))\n")
+    probe.write_text("import json,os,time\ntime.sleep(0.2)\nprint(json.dumps({'HIP_VISIBLE_DEVICES': os.getenv('HIP_VISIBLE_DEVICES')}))\n")
     worker = launcher.make_worker_script([sys.executable, str(probe)], {}, tmp_path, tmp_path, tmp_path)
     env = dict(os.environ, OMPI_COMM_WORLD_RANK="0", OMPI_COMM_WORLD_LOCAL_RANK="0")
     if visible is not None:
         env["HIP_VISIBLE_DEVICES"] = visible
     if override is not None:
-        env[order_key] = override
+        env["EXAFT_HCU_VISIBLE_DEVICES_ORDER"] = override
     subprocess.run(["bash", str(worker)], env=env, check=True, capture_output=True)
     actual = json.loads((tmp_path / "rank0.log").read_text())
     assert actual.get("HIP_VISIBLE_DEVICES") == want
@@ -165,7 +167,12 @@ def test_worker_restores_selected_backend_after_site_environment(clean_env, tmp_
     shutil.copyfile(ROOT / "scripts/megatron_env.sh", scripts / "megatron_env.sh")
     (tmp_path / "env.sh").write_text('export EXAFT_FCCL_LIBRARY=/site/default/librccl.so\n')
     probe = tmp_path / "probe.py"
-    probe.write_text("import json,os,time\ntime.sleep(0.2)\nprint(json.dumps(dict(os.environ)))\n")
+    probe.write_text(
+        "import json,os,time\ntime.sleep(0.2)\n"
+        "keys = ('EXAFT_FCCL_LIBRARY', 'EXAFT_BACKEND_LIBRARY', 'EXAFT_ENABLE', "
+        "'MEGATRON_SKIP_UNIFIED_MEMORY_BUILD')\n"
+        "print(json.dumps({k: os.getenv(k) for k in keys}))\n"
+    )
     base_env = {"EXAFT_FCCL_LIBRARY": "/selected/legacy/librccl.so",
                 "EXAFT_ENABLE": "0", "MEGATRON_SKIP_UNIFIED_MEMORY_BUILD": "1",
                 "PYTHONPATH": "", "LD_PRELOAD": ""}

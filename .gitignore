@@ -42,7 +42,3 @@ exaft_midware_hcu/build*
 /exaft_lib/exp/survivor_collective_ring/runs/
 __pycache__/
 *.py[cod]
-
-# Optional local links for pre-migration launchers
-/exaft_midware_dcu
-/exaft_midware_hcu/python/dcu_megatron

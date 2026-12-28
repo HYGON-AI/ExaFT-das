@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
 from exaft_megatron_patch import migration
 
 
-@pytest.mark.skipif(os.environ.get("EXAFT_TEST_HCU", os.environ.get("EXAFT_TEST_DCU")) != "1", reason="requires two allocated HCUs")
+@pytest.mark.skipif(os.environ.get("EXAFT_TEST_HCU") != "1", reason="requires two allocated HCUs")
 @pytest.mark.parametrize("group_count", [1, 2])
 def test_peer_death_interrupts_active_collective_without_survivor_exit(tmp_path, group_count):
     with socket.socket() as sock:

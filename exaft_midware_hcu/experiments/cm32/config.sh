@@ -5,9 +5,9 @@ export FT_HOME="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 export FT_RESULTS="${FT_RESULTS:-$FT_HOME/runs}"
 export FT_STORAGE="${FT_STORAGE:-$FT_HOME/data}"
 
-# 同构曙光环境可保留原值。主机必须有 8 张 HCU 和 4 个活动的 SHCA 端口。
+# 主机必须有 8 张 HCU 和 4 个活动的 SHCA 端口。
 export FT_PARTITION="${FT_PARTITION:-rg_temp}"
-export FT_GRES="${FT_GRES:-dcu:Hygon:8}"
+# Set FT_GRES in the launch environment. Offline checks do not request resources.
 export FT_NET_IF="${FT_NET_IF:-eno1}"
 export FT_HYHAL="${FT_HYHAL:-/opt/hyhal}"
 export FT_DEVICE_GID="${FT_DEVICE_GID:-39}"

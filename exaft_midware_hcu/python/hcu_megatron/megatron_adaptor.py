@@ -19,7 +19,7 @@ def _disable_cuda_fused_kernel_build() -> None:
     unfused fallback path, so the adaptor makes this optional CUDA build a no-op
     unless explicitly re-enabled.
     """
-    if os.environ.get("EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS", os.environ.get("EXAFT_DCU_DISABLE_CUDA_FUSED_KERNELS", "1")) == "0":
+    if os.environ.get("EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS", "1") == "0":
         return
     try:
         from megatron.legacy import fused_kernels

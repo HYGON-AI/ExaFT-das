@@ -25,7 +25,8 @@ bash start.sh --help
 | `runtime/slurm/`、`runtime/munge/` | 实验专用安装目录，内层 Slurm 支持作业扩展 |
 | `runtime/libexaft_midware.so` | 从当前源码构建并与训练镜像兼容的 ExaFT HCU 中间件 |
 | `WS_IMAGE` | 每节点已就绪的相同镜像 ID，取 64 位十六进制部分。训练环境包含 PyTorch、HIP、RCCL、NVRx、Transformer Engine、Apex 和 SHCA 插件 |
-| `config.sh` | 核对分区、资源类型、网络接口、设备组和共享目录。训练数据和日志需在各节点同路径可见 |
+| `FT_GRES` | 运行 `start.sh` 前导出集群实际的单节点资源请求，格式为 `资源名:型号:8` 或 `资源名:8`。离线检查无需设置 |
+| `config.sh` | 核对分区、网络接口、设备组和共享目录。训练数据和日志需在各节点同路径可见 |
 
 在与镜像匹配的 DTK 编译环境中构建算子记录库，然后执行离线检查。
 

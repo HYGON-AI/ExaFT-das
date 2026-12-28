@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+# SPDX-License-Identifier: BSD-3-Clause
+
 set -euo pipefail
 usage() {
     cat <<'EOF'
@@ -24,6 +27,9 @@ unset PYTHONOPTIMIZE PYTHONPATH LD_PRELOAD
 export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
 umask 027
 source "$(dirname "$0")/config.sh"
+[[ ${FT_GRES:-} =~ ^[[:alnum:]_.-]+(:[[:alnum:]_.-]+)?:8$ ]] ||
+    { echo 'Set FT_GRES to the Slurm resource name, optional model and count of 8 per node' >&2; exit 2; }
+export FT_GRES
 source "$FT_HOME/experiment/paths.sh"
 [[ $FT_ACCUM == true || $FT_ACCUM == false ]] || exit 2
 [[ $WS_IMAGE =~ ^[0-9a-f]{64}$ ]] || exit 2

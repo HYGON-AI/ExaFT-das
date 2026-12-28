@@ -388,14 +388,9 @@ PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q exaft_midware_hcu/tests
 使用 RCCL 的安装脚本、独立工具或插件时，在构建前设置 `export FTCCL_HCU=ON`。
 安装脚本支持 `--gpu_targets` 和原选项。HSL 仅用于显示，原有 RCCL 拓扑和环境变量的取值保持不变。
 
-- 新入口为 `exaft_midware_hcu/` 和 `hcu_megatron`。在新的 Linux 检出目录中，可按下方步骤为旧启动器添加本地兼容链接。不要覆盖已有目录。
-- 设备顺序、融合内核开关和测试开关优先使用 `EXAFT_HCU_VISIBLE_DEVICES_ORDER`、`EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS` 和 `EXAFT_TEST_HCU`，也可读取上述变量在 ExaFT 上游的原名。下方链接只兼容目录和导入路径，旧版 FTCCL 变量及库名需单独迁移。冒烟测试统一输出上文列出的 HCU 标记，请同步更新旧解析器。
-- Slurm 资源名以集群实际配置为准。热备和动态检查点第七阶段通过 `FT_GRES_TYPE` 设置资源类型及型号前缀，CM32 使用含数量的 `FT_GRES`。
-
-```bash
-ln -sT exaft_midware_hcu exaft_midware_dcu
-ln -sT hcu_megatron exaft_midware_hcu/python/dcu_megatron
-```
+- 将启动器路径更新为 `exaft_midware_hcu/`，导入包使用 `hcu_megatron`。更新所有调用方后，可移除本地创建的旧兼容链接。
+- 设备顺序、融合内核编译开关和硬件测试开关分别使用 `EXAFT_HCU_VISIBLE_DEVICES_ORDER`、`EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS` 和 `EXAFT_TEST_HCU`。不再读取旧变量名。冒烟测试解析器需支持上文列出的 HCU 标记。
+- 启动热备或动态检查点第七阶段前，请导出 `FT_GRES_TYPE`，填写集群实际的 Slurm 资源名和可选型号，不含数量。脚本会按步骤追加数量。运行 CM32 时请导出 `FT_GRES`，填写包含末尾 `:8` 的完整单节点资源请求。两项均无集群默认值。
 
 ## 上游信息
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run on a Slurm compute node with a separate, already assigned pool of workers.
 set -euo pipefail
+: "${FT_GRES_TYPE:?Set FT_GRES_TYPE to the Slurm resource name and optional model without a count}"
 : "${SLURM_JOB_ID:?}" "${WS_BRIDGE:?}" "${WS_CORE:?}" "${WS_MIDDLEWARE:?}" "${WS_CACHE:?}" "${WS_IMAGE:?}"
 mode=$1
 output=$2

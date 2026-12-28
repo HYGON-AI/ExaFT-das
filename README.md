@@ -419,14 +419,9 @@ For the RCCL installer, standalone tools and plugins, run `export FTCCL_HCU=ON` 
 The installer accepts `--gpu_targets` and the original option. HSL is a display label only.
 Keep existing RCCL topology files and configuration values.
 
-- Use `exaft_midware_hcu/` and `hcu_megatron`. On a fresh Linux checkout, the optional local links below support older launchers. Keep existing directories intact.
-- Use `EXAFT_HCU_VISIBLE_DEVICES_ORDER`, `EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS` and `EXAFT_TEST_HCU`. The original ExaFT names for these three settings are accepted as fallbacks. The links below do not translate legacy FTCCL variables or library names. Smoke-test parsers must accept the HCU markers listed above.
-- Match Slurm resource names to your cluster. Set `FT_GRES_TYPE` to the resource and model prefix for warm standby and dynamic checkpoint stage 7. For CM32, include the count in `FT_GRES`.
-
-```bash
-ln -sT exaft_midware_hcu exaft_midware_dcu
-ln -sT hcu_megatron exaft_midware_hcu/python/dcu_megatron
-```
+- Update launchers to use `exaft_midware_hcu/` and import `hcu_megatron`. Remove any local migration symlinks after updating callers.
+- Use `EXAFT_HCU_VISIBLE_DEVICES_ORDER`, `EXAFT_HCU_DISABLE_CUDA_FUSED_KERNELS` and `EXAFT_TEST_HCU` for device order, the fused kernel build switch and hardware tests. Older names are no longer read. Update smoke-test parsers to accept the HCU markers above.
+- Before launching warm standby or dynamic checkpoint stage 7, export `FT_GRES_TYPE` with your Slurm resource name and optional model, without a count. The scripts append the count for each step. For CM32, export `FT_GRES` with the full per-node request including the final `:8`. Neither setting has a site default.
 
 ## Upstream Attribution
 

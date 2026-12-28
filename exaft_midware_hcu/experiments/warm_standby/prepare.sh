@@ -5,9 +5,10 @@ host=$1
 device=$2
 worker_dir=$3
 if [[ ${4:-} != --on-node ]]; then
+    : "${FT_GRES_TYPE:?Set FT_GRES_TYPE to the Slurm resource name and optional model without a count}"
     [[ "$SLURM_JOB_ID" == "$EXAFT_JOB_ID" ]]
     exec srun --jobid="$EXAFT_JOB_ID" --exact --nodes=1 --ntasks=1 --cpus-per-task=16 \
-        --gres="${FT_GRES_TYPE:-dcu:Hygon}:1" --nodelist="$host" --cpu-bind=none --mpi=none --input=none --immediate=45 \
+        --gres="${FT_GRES_TYPE}:1" --nodelist="$host" --cpu-bind=none --mpi=none --input=none --immediate=45 \
         --export=ALL "$0" "$host" "$device" "$worker_dir" --on-node
 fi
 

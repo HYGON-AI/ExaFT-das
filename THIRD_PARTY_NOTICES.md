@@ -23,7 +23,9 @@ with the bundled code.
 Copyright (c) 2026 Hygon Information Technology Co., Ltd.
 
 All bundled components in the table come from the [fixed ExaFT source tree](https://github.com/hpdss-group/ExaFT/tree/79162aa4a3ff45fefdb04353d914ba6e1e5b77c5).
-The NCCL tree and original license texts are unchanged. The RCCL documentation
+Hygon renamed local variables in the NCCL bootstrap, socket and GDRCopy sources.
+The original license texts and attribution notices are unchanged.
+The RCCL documentation
 [license page](custom-rccl-dtk-26.04/docs/license.rst) includes the parent
 [LICENSE.txt](custom-rccl-dtk-26.04/LICENSE.txt) by reference.
 

@@ -34,6 +34,7 @@ if [[ ${4-} == --inside ]]; then
 fi
 [[ "$SLURM_JOB_ID" == "$EXAFT_JOB_ID" ]]
 if [[ ${4-} != --on-node ]]; then
+    : "${FT_GRES_TYPE:?Set FT_GRES_TYPE to the Slurm resource name and optional model without a count}"
     # The supervisor receives each worker exit over TCP. For the shared launcher
     # wait for the step owner on this same host, avoiding cross-host NFS caching.
     step_rc="$run_dir/$host.node.rc"
@@ -52,7 +53,7 @@ if [[ ${4-} != --on-node ]]; then
     done
     rc=0
     srun --jobid="$EXAFT_JOB_ID" --job-name=ws-"$WS_CASE" --exact -N1 -n1 -c112 \
-        --gres="${FT_GRES_TYPE:-dcu:Hygon}:8" --mem=400G -w "$host" --cpu-bind=none --mpi=none --input=none \
+        --gres="${FT_GRES_TYPE}:8" --mem=400G -w "$host" --cpu-bind=none --mpi=none --input=none \
         --immediate=30 --export=ALL "$0" "$host" "$device" "$worker_dir" --on-node \
         > "$run_dir/$host.node.log" 2>&1 || rc=$?
     printf '%d\n' "$rc" > "$step_rc.tmp"

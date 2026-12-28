@@ -1,5 +1,9 @@
+# Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+# SPDX-License-Identifier: BSD-3-Clause
+
 """Exercise actual batch arguments, CM, rank placement and ExaFT planning offline."""
 from pathlib import Path
+import re
 import os, sys, json, subprocess, tempfile
 from types import SimpleNamespace as NS
 from unittest.mock import patch
@@ -15,6 +19,26 @@ owners = {n:str(100+i%2) for i,n in enumerate(hosts)}
 def pass_message(mode):
     summary = {"cold": "8 launches", "warm": "8 activations", "healthy": "no replacement"}
     return "PASS 256 ranks, " + summary[mode]
+
+def check_result(name, mode, result):
+    # Report traceback locations without echoing arbitrary subprocess text.
+    if result.returncode:
+        tail = result.stderr[-8192:]
+        frames = re.findall(r'^  File "([^"\n]+)", line ([0-9]+)', tail, re.MULTILINE)
+        errors = re.findall(r"^([A-Za-z]{1,48}Error|Exception):?", tail, re.MULTILINE)
+        detail = errors[-1] if errors else "no Python exception reported"
+        if frames:
+            path, line = frames[-1]
+            filename = Path(path).name
+            if re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}\.py", filename):
+                detail += f" at {filename}:{line}"
+        raise RuntimeError(f"{name} failed with exit code {result.returncode} ({detail})")
+    expected = pass_message(mode)
+    lines = result.stdout.strip().splitlines()
+    if lines[-1:] != [expected]:
+        known = {pass_message(case) for case in ("cold", "warm", "healthy")}
+        actual = lines[-1] if lines and lines[-1] in known else f"unrecognized output ({len(lines)} lines)"
+        raise RuntimeError(f"{name} expected {expected}, got {actual}")
 
 def run():
     for name, flag in CASES.items():
@@ -32,12 +56,8 @@ def run():
             script = 'source ./env.sh; export PYTHONPATH="$PYTHONPATH:$1/cm:$1/exaft/scripts:$1/exaft/python:$1/lib"; "$2" -B tests/entry.py '+args
             p = subprocess.run(["bash","-ec",script,"offline",str(stack),sys.executable],
                                env=env,cwd=base,text=True,capture_output=True,timeout=25)
-            if p.returncode:
-                raise RuntimeError(f"{name} failed with exit code {p.returncode}")
-            expected = pass_message(mode)
-            if p.stdout.strip().splitlines()[-1:] != [expected]:
-                raise RuntimeError(f"{name} did not report the expected result")
-            print(name, expected)
+            check_result(name, mode, p)
+            print(name, pass_message(mode))
 
 def check():
     from cluster_manager.main import main
